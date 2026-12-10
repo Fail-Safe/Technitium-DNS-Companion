@@ -7,6 +7,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.12.1] - 2026-12-10
+
+### Security
+
+- Patched 55 Dependabot advisories across critical, high, moderate, and low
+  severities: handlebars, proxy-addr (via express 5.3.0), axios, nodemailer,
+  vite, body-parser, multer, cross-spawn, fast-uri, follow-redirects,
+  source-map-js, vitest, react-router, terser, brace-expansion, and minimatch.
+
+### Fixed
+
+- The overview node list now groups nodes by their configured cluster group,
+  keeping each cluster's Primary and Secondary adjacent even when cluster role
+  detection fails for nodes reached via proxy hostnames (#126).
+- The Advanced Blocking app badge on node cards no longer uses warning styling
+  when the optional app is simply not installed; it renders neutrally with an
+  explanatory tooltip (#125).
+
 ## [Unreleased]
 
 ### Added
@@ -843,7 +861,8 @@ All notable changes to this project will be documented in this file.
 
 - Initial public release of Technitium DNS Companion with responsive React frontend, NestJS backend, and multi-node Technitium DNS management.
 
-[Unreleased]: https://github.com/Fail-Safe/Technitium-DNS-Companion/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/Fail-Safe/Technitium-DNS-Companion/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/Fail-Safe/Technitium-DNS-Companion/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/Fail-Safe/Technitium-DNS-Companion/compare/v1.11.1...v1.12.0
 [1.9.0]: https://github.com/Fail-Safe/Technitium-DNS-Companion/compare/v1.8.2...v1.9.0
 [1.5.1]: https://github.com/Fail-Safe/Technitium-DNS-Companion/compare/v1.5.0...v1.5.1
