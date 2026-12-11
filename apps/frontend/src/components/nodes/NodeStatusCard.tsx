@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCheck, faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
+import { faCheck, faCircleMinus } from '@fortawesome/free-solid-svg-icons';
 import type { TechnitiumNode } from '../../context/TechnitiumContext';
 import ClusterBadge from './ClusterBadge';
 
@@ -45,8 +45,15 @@ export function NodeStatusCard({ node }: NodeStatusCardProps) {
                     <span className="node-card__status">{statusLabels[node.status]}</span>
                     <ClusterBadge clusterState={node.clusterState} />
                     {node.hasAdvancedBlocking !== undefined && (
-                        <span className={`node-card__app-badge ${node.hasAdvancedBlocking ? 'node-card__app-badge--has' : 'node-card__app-badge--missing'}`}>
-                            <FontAwesomeIcon icon={node.hasAdvancedBlocking ? faCheck : faExclamationTriangle} /> Advanced Blocking
+                        <span
+                            className={`node-card__app-badge ${node.hasAdvancedBlocking ? 'node-card__app-badge--has' : 'node-card__app-badge--missing'}`}
+                            title={
+                                node.hasAdvancedBlocking
+                                    ? 'Advanced Blocking app is installed'
+                                    : 'Advanced Blocking app is not installed on this node'
+                            }
+                        >
+                            <FontAwesomeIcon icon={node.hasAdvancedBlocking ? faCheck : faCircleMinus} /> Advanced Blocking
                         </span>
                     )}
                 </div>

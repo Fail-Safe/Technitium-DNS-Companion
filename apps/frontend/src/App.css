@@ -6231,8 +6231,8 @@ button.danger:disabled {
 }
 
 .node-card__app-badge--missing {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-hover);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
 }
 
 /* Cluster badges */
