@@ -7,8 +7,7 @@ export type PtrRecordPlanStatus =
   | "conflict";
 
 export type SplitHorizonPtrConflictReason =
-  | "multiple-source-hostnames"
-  | "multiple-existing-ptr-targets";
+  "multiple-source-hostnames" | "multiple-existing-ptr-targets";
 
 export interface SplitHorizonPtrPreviewRequest {
   zoneName: string;

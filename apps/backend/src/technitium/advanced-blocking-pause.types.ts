@@ -1,7 +1,5 @@
 export type AdvancedBlockingPauseTargetStatus =
-  | "activation-pending"
-  | "active"
-  | "resume-pending";
+  "activation-pending" | "active" | "resume-pending";
 
 export interface AdvancedBlockingPauseTarget {
   /** Stable cluster/group ownership key, not a transient Primary node ID. */

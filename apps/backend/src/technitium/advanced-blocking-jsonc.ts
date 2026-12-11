@@ -244,8 +244,7 @@ export function applyAdvancedBlockingJsoncChanges(
 export function mutateAdvancedBlockingDomainComment(
   rawConfig: string,
   mutation:
-    | AdvancedBlockingCommentMutation
-    | AdvancedBlockingCommentMutationRequest,
+    AdvancedBlockingCommentMutation | AdvancedBlockingCommentMutationRequest,
 ): string {
   parseAdvancedBlockingJsonc(rawConfig);
 

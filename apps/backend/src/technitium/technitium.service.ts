@@ -167,8 +167,7 @@ type ZoneComparisonFieldAlways = (typeof ZONE_COMPARISON_FIELDS_ALWAYS)[number];
 type ZoneComparisonFieldConditional =
   (typeof ZONE_COMPARISON_FIELDS_CONDITIONAL)[number];
 type ZoneComparisonField =
-  | ZoneComparisonFieldAlways
-  | ZoneComparisonFieldConditional;
+  ZoneComparisonFieldAlways | ZoneComparisonFieldConditional;
 
 // Secondary forwarder types that don't have Zone Transfer/Notify settings
 const SECONDARY_FORWARDER_TYPES = new Set([
@@ -5753,8 +5752,7 @@ export class TechnitiumService {
         );
         const existsOnTarget = Boolean(existingTargetScope);
         let targetScopeDetails:
-          | import("./technitium.types").TechnitiumDhcpScope
-          | undefined;
+          import("./technitium.types").TechnitiumDhcpScope | undefined;
 
         if (existsOnTarget) {
           try {

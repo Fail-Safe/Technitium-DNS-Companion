@@ -128,11 +128,7 @@ export interface TechnitiumAction {
 export type TechnitiumExecutionMode = "dry-run" | "apply";
 
 export type TechnitiumActionExecutionStatus =
-  | "ready"
-  | "requires-review"
-  | "skipped"
-  | "success"
-  | "error";
+  "ready" | "requires-review" | "skipped" | "success" | "error";
 
 export interface TechnitiumActionExecutionResult {
   action: TechnitiumAction;
@@ -339,14 +335,9 @@ export interface DhcpSnapshot {
 export type ZoneSnapshotOrigin = "manual" | "automatic";
 
 export type DnsFilteringSnapshotOrigin =
-  | "manual"
-  | "automatic"
-  | "rule-optimization"
-  | "domain-groups";
+  "manual" | "automatic" | "rule-optimization" | "domain-groups";
 export type DnsFilteringSnapshotMethod =
-  | "built-in"
-  | "advanced-blocking"
-  | "rule-optimizer";
+  "built-in" | "advanced-blocking" | "rule-optimizer";
 
 export interface DnsFilteringSnapshotMetadata extends SnapshotAttribution {
   id: string;
@@ -556,10 +547,7 @@ export interface TechnitiumZoneList {
 }
 
 export type TechnitiumZoneComparisonStatus =
-  | "in-sync"
-  | "missing"
-  | "different"
-  | "unknown";
+  "in-sync" | "missing" | "different" | "unknown";
 
 export interface TechnitiumZoneNodeState {
   nodeId: string;
@@ -625,9 +613,7 @@ export interface TechnitiumCombinedZoneRecordsOverview {
 }
 
 export type DhcpBulkSyncStrategy =
-  | "skip-existing"
-  | "overwrite-all"
-  | "merge-missing";
+  "skip-existing" | "overwrite-all" | "merge-missing";
 
 export interface DhcpBulkSyncRequest {
   sourceNodeId: string;

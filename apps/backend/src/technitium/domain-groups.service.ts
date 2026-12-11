@@ -938,12 +938,10 @@ export class DomainGroupsService implements OnModuleInit {
             b.advancedBlockingGroupName,
           ),
         ),
-      ownedPairs: ownedPairRows.map(
-        (row): DomainGroupOwnedPair => ({
-          advancedBlockingGroupName: row.advanced_blocking_group_name,
-          action: row.action,
-        }),
-      ),
+      ownedPairs: ownedPairRows.map((row): DomainGroupOwnedPair => ({
+        advancedBlockingGroupName: row.advanced_blocking_group_name,
+        action: row.action,
+      })),
       pendingPairs: ownedPairRows
         .filter((row): boolean => {
           const nameLc = row.advanced_blocking_group_name.toLowerCase();
@@ -965,31 +963,25 @@ export class DomainGroupsService implements OnModuleInit {
           const trackedSet = new Set(tracked);
           return matValues.some((v) => !trackedSet.has(v));
         })
-        .map(
-          (row): DomainGroupOwnedPair => ({
-            advancedBlockingGroupName: row.advanced_blocking_group_name,
-            action: row.action,
-          }),
-        ),
-      allBindings: allBindingRows.map(
-        (row): DomainGroupBindingSummary => ({
-          bindingId: row.binding_id,
-          domainGroupId: row.domain_group_id,
-          domainGroupName: row.domain_group_name,
+        .map((row): DomainGroupOwnedPair => ({
           advancedBlockingGroupName: row.advanced_blocking_group_name,
           action: row.action,
-        }),
-      ),
-      trackedGroups: ownedPairRows.map(
-        (row): DomainGroupTrackedPair => ({
-          advancedBlockingGroupName: row.advanced_blocking_group_name,
-          action: row.action,
-          values:
-            trackedMap.get(
-              `${row.advanced_blocking_group_name.toLowerCase()}||${row.action}`,
-            ) ?? [],
-        }),
-      ),
+        })),
+      allBindings: allBindingRows.map((row): DomainGroupBindingSummary => ({
+        bindingId: row.binding_id,
+        domainGroupId: row.domain_group_id,
+        domainGroupName: row.domain_group_name,
+        advancedBlockingGroupName: row.advanced_blocking_group_name,
+        action: row.action,
+      })),
+      trackedGroups: ownedPairRows.map((row): DomainGroupTrackedPair => ({
+        advancedBlockingGroupName: row.advanced_blocking_group_name,
+        action: row.action,
+        values:
+          trackedMap.get(
+            `${row.advanced_blocking_group_name.toLowerCase()}||${row.action}`,
+          ) ?? [],
+      })),
     };
   }
 
