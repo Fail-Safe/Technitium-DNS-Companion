@@ -14,8 +14,7 @@ export type ReverseNameResult =
   | { ipVersion: 4 | 6; error: string };
 
 export type ReverseCidrResult =
-  | { ipVersion: 4 | 6; cidr: string }
-  | { ipVersion: 4 | 6; error: string };
+  { ipVersion: 4 | 6; cidr: string } | { ipVersion: 4 | 6; error: string };
 
 export function computeReverseZoneAndRecordName(
   ip: string,

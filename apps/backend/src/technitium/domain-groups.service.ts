@@ -35,7 +35,6 @@ import type {
   UnifiedExportAbGroup,
   UnifiedExportDg,
   UnifiedExportData,
-  UnifiedImportDomainGroupsMode,
   UnifiedImportDomainsMode,
   UnifiedImportRequest,
   UnifiedImportResult,
@@ -939,12 +938,10 @@ export class DomainGroupsService implements OnModuleInit {
             b.advancedBlockingGroupName,
           ),
         ),
-      ownedPairs: ownedPairRows.map(
-        (row): DomainGroupOwnedPair => ({
-          advancedBlockingGroupName: row.advanced_blocking_group_name,
-          action: row.action,
-        }),
-      ),
+      ownedPairs: ownedPairRows.map((row): DomainGroupOwnedPair => ({
+        advancedBlockingGroupName: row.advanced_blocking_group_name,
+        action: row.action,
+      })),
       pendingPairs: ownedPairRows
         .filter((row): boolean => {
           const nameLc = row.advanced_blocking_group_name.toLowerCase();
@@ -966,31 +963,25 @@ export class DomainGroupsService implements OnModuleInit {
           const trackedSet = new Set(tracked);
           return matValues.some((v) => !trackedSet.has(v));
         })
-        .map(
-          (row): DomainGroupOwnedPair => ({
-            advancedBlockingGroupName: row.advanced_blocking_group_name,
-            action: row.action,
-          }),
-        ),
-      allBindings: allBindingRows.map(
-        (row): DomainGroupBindingSummary => ({
-          bindingId: row.binding_id,
-          domainGroupId: row.domain_group_id,
-          domainGroupName: row.domain_group_name,
+        .map((row): DomainGroupOwnedPair => ({
           advancedBlockingGroupName: row.advanced_blocking_group_name,
           action: row.action,
-        }),
-      ),
-      trackedGroups: ownedPairRows.map(
-        (row): DomainGroupTrackedPair => ({
-          advancedBlockingGroupName: row.advanced_blocking_group_name,
-          action: row.action,
-          values:
-            trackedMap.get(
-              `${row.advanced_blocking_group_name.toLowerCase()}||${row.action}`,
-            ) ?? [],
-        }),
-      ),
+        })),
+      allBindings: allBindingRows.map((row): DomainGroupBindingSummary => ({
+        bindingId: row.binding_id,
+        domainGroupId: row.domain_group_id,
+        domainGroupName: row.domain_group_name,
+        advancedBlockingGroupName: row.advanced_blocking_group_name,
+        action: row.action,
+      })),
+      trackedGroups: ownedPairRows.map((row): DomainGroupTrackedPair => ({
+        advancedBlockingGroupName: row.advanced_blocking_group_name,
+        action: row.action,
+        values:
+          trackedMap.get(
+            `${row.advanced_blocking_group_name.toLowerCase()}||${row.action}`,
+          ) ?? [],
+      })),
     };
   }
 
@@ -1471,6 +1462,7 @@ export class DomainGroupsService implements OnModuleInit {
             await this.advancedBlockingService.setConfig(
               summary.id,
               nextConfig,
+              snapshot.configRevision,
             );
           }
           // Update tracking after successful setConfig (or immediately if no changes).
@@ -1750,9 +1742,8 @@ export class DomainGroupsService implements OnModuleInit {
       }
     }
 
-    const domainsMode = input.domainsMode as UnifiedImportDomainsMode;
-    const domainGroupsMode =
-      input.domainGroupsMode as UnifiedImportDomainGroupsMode;
+    const domainsMode = input.domainsMode;
+    const domainGroupsMode = input.domainGroupsMode;
     const data = (input.data ?? {}) as UnifiedImportRequest["data"];
 
     const result: UnifiedImportResult = {
@@ -1792,7 +1783,11 @@ export class DomainGroupsService implements OnModuleInit {
             data.groups,
             domainsMode,
           );
-          await this.advancedBlockingService.setConfig(nodeId, newConfig);
+          await this.advancedBlockingService.setConfig(
+            nodeId,
+            newConfig,
+            snapshot.configRevision,
+          );
           result.domains.groupsUpdated = updatedGroups;
           result.domains.groupsSkipped = skippedGroups;
         }
@@ -1845,10 +1840,7 @@ export class DomainGroupsService implements OnModuleInit {
         continue;
       }
 
-      const dg = rawDg as {
-        description?: string;
-        entries?: Array<{ value: string; type?: string; note?: string }>;
-      };
+      const dg = rawDg;
       const description =
         typeof dg.description === "string" && dg.description.trim()
           ? dg.description.trim()

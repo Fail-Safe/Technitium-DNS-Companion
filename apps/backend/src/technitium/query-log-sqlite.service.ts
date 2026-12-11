@@ -483,8 +483,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
       // Stored in PRAGMA user_version (SQLite header, survives VACUUM).
       const CURRENT_FTS_SCHEMA_VERSION = 3;
       const versionRow = this.db.prepare("PRAGMA user_version").get() as
-        | { user_version?: number }
-        | undefined;
+        { user_version?: number } | undefined;
       const storedVersion = versionRow?.user_version ?? 0;
       const baseCountProbe = this.db
         .prepare("SELECT COUNT(*) AS count FROM query_log_entries")
@@ -672,8 +671,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const row = this.db.prepare("PRAGMA auto_vacuum").get() as
-        | { auto_vacuum?: number }
-        | undefined;
+        { auto_vacuum?: number } | undefined;
       const currentMode = row?.auto_vacuum ?? 0;
       if (currentMode === 2) {
         // Already INCREMENTAL — nothing to do.
@@ -788,16 +786,14 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
   private readPageCount(): number {
     if (!this.db) return 0;
     const row = this.db.prepare("PRAGMA page_count").get() as
-      | { page_count?: number }
-      | undefined;
+      { page_count?: number } | undefined;
     return row?.page_count ?? 0;
   }
 
   private readFreelistCount(): number {
     if (!this.db) return 0;
     const row = this.db.prepare("PRAGMA freelist_count").get() as
-      | { freelist_count?: number }
-      | undefined;
+      { freelist_count?: number } | undefined;
     return row?.freelist_count ?? 0;
   }
 
@@ -1102,8 +1098,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
     // Simple bound: evict oldest insertion(s) if we exceed max.
     while (this.responseCache.size > this.responseCacheMaxEntries) {
       const oldestKey = this.responseCache.keys().next().value as
-        | string
-        | undefined;
+        string | undefined;
       if (!oldestKey) break;
       this.responseCache.delete(oldestKey);
       this.responseCacheEvictions += 1;

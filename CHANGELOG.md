@@ -7,8 +7,6 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
-
 ## [1.12.1] - 2026-12-10
 
 ### Security
@@ -26,6 +24,43 @@ All notable changes to this project will be documented in this file.
 - The Advanced Blocking app badge on node cards no longer uses warning styling
   when the optional app is simply not installed; it renders neutrally with an
   explanatory tooltip (#125).
+
+## [Unreleased]
+
+### Added
+
+- Timed Advanced Blocking pause through the existing header controls, with duration
+  presets, countdown, extension, Resume now, and durable recovery across browser
+  closure and Companion restarts. Built-in Blocking retains its native timer.
+- Persistent recovery warnings show the affected targets and causes when Advanced
+  Blocking restoration fails or remains unconfirmed beyond expiry.
+
+### Security
+
+- Patched 6 remaining Dependabot advisories across high, moderate, and low
+  severities: sharp 0.35.6 (GHSA-wq5f-xc86-pv6w), glob 14.0.6
+  (GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c), minimatch 11.0.12
+  (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4), and serialize-javascript 7.1.5
+  (GHSA-m5mm-p8h7-m29v). Transitive pins use scoped npm overrides so the
+  vulnerable resolutions are excluded from the lockfile.
+- Added `.github/dependabot.yml` with weekly grouped updates for npm,
+  GitHub Actions, and Docker, so future advisories are opened and triaged
+  automatically.
+
+### Changed
+
+- Advanced Blocking configuration writers share per-target serialization, preserve
+  pause-owned root state, and require confirmed standalone or current Primary
+  topology. Unconfirmed routing prevents writes and returns an actionable error.
+- Schedule credentials valid on the current Primary remain usable for Primary-only
+  writes when a Secondary rejects the token or is unreachable. Status distinguishes
+  current write readiness from failover coverage; node-local tokens still require
+  credential updates after a Primary change.
+
+### Fixed
+
+- Deduplicated Nest common so API errors retain their intended HTTP status and
+  message instead of becoming generic HTTP 500 responses.
 
 ## [1.12.0] - 2026-09-22
 

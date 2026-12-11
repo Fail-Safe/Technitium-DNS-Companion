@@ -1,0 +1,65 @@
+# Dependabot configuration for Technitium DNS Companion.
+#
+# Two ecosystems share one root lockfile (npm workspaces), so both are
+# grouped under the root "/" directory. The npm group also carries the
+# root package.json `overrides` block, which is where transitive security
+# pins live.
+
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: America/Toronto
+    open-pull-requests-limit: 10
+    versioning-strategy: auto
+    groups:
+      npm-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+      npm-security:
+        applies-to: security-updates
+        update-types:
+          - major
+          - minor
+          - patch
+    ignore:
+      # Pinned by root `overrides` to keep the vulnerable transitive
+      # resolution out of the tree; Dependabot must not bump these.
+      - dependency-name: glob
+        update-types: ["version-update:semver-major"]
+      - dependency-name: minimatch
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: America/Toronto
+    groups:
+      actions-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: America/Toronto
+    groups:
+      docker-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch

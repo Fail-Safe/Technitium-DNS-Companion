@@ -60,8 +60,7 @@ function runSql(database: DatabaseSync, sql: string): void {
 
 function readPragmaNumber(database: DatabaseSync, pragma: string): number {
   const row = database.prepare(`PRAGMA ${pragma}`).get() as
-    | Record<string, number | undefined>
-    | undefined;
+    Record<string, number | undefined> | undefined;
   if (!row) return 0;
   // PRAGMA returns a single column; key matches the pragma name.
   const value = Object.values(row)[0];
