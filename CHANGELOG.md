@@ -35,6 +35,18 @@ All notable changes to this project will be documented in this file.
 - Persistent recovery warnings show the affected targets and causes when Advanced
   Blocking restoration fails or remains unconfirmed beyond expiry.
 
+### Security
+
+- Patched 6 remaining Dependabot advisories across high, moderate, and low
+  severities: sharp 0.35.6 (GHSA-wq5f-xc86-pv6w), glob 14.0.6
+  (GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c), minimatch 11.0.12
+  (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4), and serialize-javascript 7.1.5
+  (GHSA-m5mm-p8h7-m29v). Transitive pins use scoped npm overrides so the
+  vulnerable resolutions are excluded from the lockfile.
+- Added `.github/dependabot.yml` with weekly grouped updates for npm,
+  GitHub Actions, and Docker, so future advisories are opened and triaged
+  automatically.
+
 ### Changed
 
 - Advanced Blocking configuration writers share per-target serialization, preserve
