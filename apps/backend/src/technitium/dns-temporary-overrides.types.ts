@@ -1,11 +1,7 @@
 import type { DnsScheduleAction } from "./dns-schedules.types";
 
 export type DnsTemporaryOverrideDurationPreset =
-  | "one-hour"
-  | "two-hours"
-  | "until-tomorrow"
-  | "until-turned-off"
-  | "custom";
+  "one-hour" | "two-hours" | "until-tomorrow" | "until-turned-off" | "custom";
 
 export interface DnsTemporaryOverrideDraft {
   name: string;
