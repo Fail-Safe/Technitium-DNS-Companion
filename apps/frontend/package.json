@@ -51,7 +51,7 @@
     "eslint-plugin-react-refresh": "^0.4.22",
     "globals": "^16.4.0",
     "jsdom": "^27.0.1",
-    "rollup-plugin-visualizer": "^5.14.0",
+    "rollup-plugin-visualizer": "^7.3.0",
     "sharp": "^0.35.6",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.45.0",
