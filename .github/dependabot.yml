@@ -35,6 +35,18 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: minimatch
         update-types: ["version-update:semver-major"]
+      # Major migrations tracked deliberately; see issues #149 and #150.
+      # Dependabot must not re-file these until the migrations land.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@nestjs/testing"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@nestjs/common"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@nestjs/core"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@nestjs/platform-express"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
