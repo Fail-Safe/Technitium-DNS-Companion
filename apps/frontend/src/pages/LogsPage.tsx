@@ -2698,7 +2698,7 @@ export function LogsPage() {
 
   const domainBlockSourceHoverTimerRef = useRef<number | null>(null);
   const domainBlockSourceAbortRef = useRef<AbortController | null>(null);
-  const domainTooltipAnchorRef = useRef<HTMLElement | null>(null);
+  const domainTooltipAnchorRef = useRef<Element | null>(null);
 
   useEffect(() => {
     return () => {
@@ -6467,8 +6467,8 @@ export function LogsPage() {
           activeAnchor,
           content,
         }: {
-          activeAnchor: HTMLElement | null;
-          content: string | null;
+          activeAnchor: Element | null;
+          content: ReactNode;
         }) => {
           if (!activeAnchor) {
             return null;
