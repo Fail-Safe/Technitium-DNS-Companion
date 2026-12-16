@@ -77,6 +77,9 @@ describe("durable schedule recovery", () => {
         env: {
           ...process.env,
           TS_NODE_PROJECT: resolve(__dirname, "../../tsconfig.json"),
+          // TS 6 rejects an inferred rootDir (TS5011) when ts-node transpiles the
+          // fixture; transpile-only never emits, so a permissive rootDir is safe.
+          TS_NODE_COMPILER_OPTIONS: JSON.stringify({ rootDir: "./" }),
         },
         timeout: 15_000,
         encoding: "utf8",
@@ -453,6 +456,9 @@ describe("durable schedule recovery", () => {
           env: {
             ...process.env,
             TS_NODE_PROJECT: resolve(__dirname, "../../tsconfig.json"),
+            // TS 6 rejects an inferred rootDir (TS5011) when ts-node transpiles the
+            // fixture; transpile-only never emits, so a permissive rootDir is safe.
+            TS_NODE_COMPILER_OPTIONS: JSON.stringify({ rootDir: "./" }),
           },
           timeout: 15_000,
           encoding: "utf8",
