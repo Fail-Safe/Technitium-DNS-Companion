@@ -47,10 +47,7 @@ describe("DhcpDnsSyncService", () => {
       removeSeen: jest.fn(),
     };
 
-    service = new DhcpDnsSyncService(
-      technitiumService as unknown as TechnitiumService,
-      stateService as unknown as DhcpDnsSyncStateService,
-    );
+    service = new DhcpDnsSyncService(technitiumService, stateService);
 
     technitiumService.listNodes.mockResolvedValue([
       {

@@ -12,22 +12,22 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
-    "test": "jest --detectOpenHandles",
-    "test:watch": "jest --watch",
-    "test:cov": "jest --coverage",
+    "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --detectOpenHandles",
+    "test:watch": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --watch",
+    "test:cov": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
-    "test:technitium:v15": "cross-env RUN_TECHNITIUM_V15_TESTS=true ALLOW_TECHNITIUM_HTTP_IN_TESTS=true jest --config ./test/jest-technitium-v15.json --runInBand --detectOpenHandles",
-    "test:benchmark": "cross-env RUN_BENCHMARK_TESTS=true ALLOW_TECHNITIUM_HTTP_IN_TESTS=true jest benchmark --runInBand --detectOpenHandles"
+    "test:e2e": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --config ./test/jest-e2e.json",
+    "test:technitium:v15": "cross-env NODE_OPTIONS=--experimental-vm-modules RUN_TECHNITIUM_V15_TESTS=true ALLOW_TECHNITIUM_HTTP_IN_TESTS=true jest --config ./test/jest-technitium-v15.json --runInBand --detectOpenHandles",
+    "test:benchmark": "cross-env NODE_OPTIONS=--experimental-vm-modules RUN_BENCHMARK_TESTS=true ALLOW_TECHNITIUM_HTTP_IN_TESTS=true jest benchmark --runInBand --detectOpenHandles"
   },
   "dependencies": {
     "@iarna/toml": "^2.2.5",
-    "@nestjs/axios": "^4.0.1",
-    "@nestjs/cache-manager": "^3.0.1",
-    "@nestjs/common": "^11.1.27",
-    "@nestjs/core": "^11.1.27",
-    "@nestjs/platform-express": "^11.1.27",
-    "@nestjs/throttler": "^6.5.0",
+    "@nestjs/axios": "^12.0.2",
+    "@nestjs/cache-manager": "^12.0.5",
+    "@nestjs/common": "^12.7.0",
+    "@nestjs/core": "^12.7.0",
+    "@nestjs/platform-express": "^12.7.0",
+    "@nestjs/throttler": "^6.8.0",
     "axios": "^1.20.0",
     "cache-manager": "^6.4.3",
     "cookie-parser": "^1.4.7",
@@ -44,7 +44,7 @@
     "@eslint/js": "^9.18.0",
     "@nestjs/cli": "^12.0.15",
     "@nestjs/schematics": "^12.0.17",
-    "@nestjs/testing": "^11.1.27",
+    "@nestjs/testing": "^12.7.0",
     "@types/cookie-parser": "^1.4.9",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
@@ -63,7 +63,8 @@
     "ts-loader": "^9.5.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
-    "typescript": "^5.7.3",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.20.0"
   },
   "jest": {
@@ -75,7 +76,14 @@
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.(t|j)s$": [
+        "ts-jest",
+        {
+          "diagnostics": {
+            "ignoreCodes": [5011]
+          }
+        }
+      ]
     },
     "collectCoverageFrom": [
       "**/*.(t|j)s"

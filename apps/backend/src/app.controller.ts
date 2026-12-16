@@ -104,7 +104,7 @@ export class AppController {
       });
     } catch (error) {
       this.logger.error(
-        `Failed to fetch nodes for detailed health check: ${error}`,
+        `Failed to fetch nodes for detailed health check: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
 

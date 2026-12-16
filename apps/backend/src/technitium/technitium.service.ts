@@ -1014,7 +1014,7 @@ export class TechnitiumService {
             }
           } catch (error) {
             this.logger.warn(
-              `Failed to fetch cluster state from probe node ${probeNode.id}, trying another configured node: ${error}`,
+              `Failed to fetch cluster state from probe node ${probeNode.id}, trying another configured node: ${error instanceof Error ? error.message : String(error)}`,
             );
           }
         }

@@ -1097,8 +1097,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
 
     // Simple bound: evict oldest insertion(s) if we exceed max.
     while (this.responseCache.size > this.responseCacheMaxEntries) {
-      const oldestKey = this.responseCache.keys().next().value as
-        string | undefined;
+      const oldestKey = this.responseCache.keys().next().value;
       if (!oldestKey) break;
       this.responseCache.delete(oldestKey);
       this.responseCacheEvictions += 1;
