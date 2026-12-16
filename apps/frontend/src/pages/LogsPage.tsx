@@ -3852,7 +3852,12 @@ export function LogsPage() {
     [displayMode, setTailBuffer],
   );
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: settingsOpen,
@@ -6433,9 +6438,9 @@ export function LogsPage() {
   return (
     <>
       <PullToRefreshIndicator
-        pullDistance={pullToRefresh.pullDistance}
-        threshold={pullToRefresh.threshold}
-        isRefreshing={pullToRefresh.isRefreshing}
+        pullDistance={pullDistance}
+        threshold={threshold}
+        isRefreshing={isRefreshing}
       />
       {/* Single shared tooltip for all domain cells */}
       <Tooltip
@@ -6631,7 +6636,7 @@ export function LogsPage() {
         place="top"
         className="domain-tooltip"
       />
-      <section ref={pullToRefresh.containerRef} className="logs-page">
+      <section ref={containerRef} className="logs-page">
         <header className="logs-page__header">
           <div className="logs-page__header-title">
             <h1>Query Logs</h1>

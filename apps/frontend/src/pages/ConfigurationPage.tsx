@@ -1380,7 +1380,12 @@ export function ConfigurationPage() {
     await Promise.all([reloadAdvancedBlocking(), reloadBlockingStatus()]);
   }, [reloadAdvancedBlocking, reloadBlockingStatus]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: false,
@@ -2723,9 +2728,9 @@ export function ConfigurationPage() {
   return (
     <>
       <PullToRefreshIndicator
-        pullDistance={pullToRefresh.pullDistance}
-        threshold={pullToRefresh.threshold}
-        isRefreshing={pullToRefresh.isRefreshing}
+        pullDistance={pullDistance}
+        threshold={threshold}
+        isRefreshing={isRefreshing}
       />
 
       <button
@@ -2743,7 +2748,7 @@ export function ConfigurationPage() {
         DNS Filtering History
       </button>
 
-      <section ref={pullToRefresh.containerRef} className="configuration">
+      <section ref={containerRef} className="configuration">
         <header className="configuration__header">
           <div>
             <h1>DNS Filtering</h1>

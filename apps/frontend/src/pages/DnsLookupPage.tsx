@@ -306,7 +306,12 @@ export const DnsLookupPage: React.FC = () => {
     // For policy and global tabs, there's no data to refresh without user input
   }, [activeTab, selectedNodeId, searchFilter, loadAllDomains]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: !selectedNodeId,
@@ -636,11 +641,11 @@ export const DnsLookupPage: React.FC = () => {
   return (
     <>
       <PullToRefreshIndicator
-        pullDistance={pullToRefresh.pullDistance}
-        threshold={pullToRefresh.threshold}
-        isRefreshing={pullToRefresh.isRefreshing}
+        pullDistance={pullDistance}
+        threshold={threshold}
+        isRefreshing={isRefreshing}
       />
-      <div className="dns-lookup" ref={pullToRefresh.containerRef}>
+      <div className="dns-lookup" ref={containerRef}>
         <div className="dns-lookup__header">
           <div>
             <h1>DNS Lookup</h1>

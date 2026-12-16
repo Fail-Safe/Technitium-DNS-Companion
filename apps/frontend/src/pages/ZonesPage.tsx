@@ -981,7 +981,12 @@ export function ZonesPage() {
     await fetchOverview("refresh");
   }, [fetchOverview]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: false,
@@ -1281,9 +1286,9 @@ export function ZonesPage() {
   return (
     <>
       <PullToRefreshIndicator
-        pullDistance={pullToRefresh.pullDistance}
-        threshold={pullToRefresh.threshold}
-        isRefreshing={pullToRefresh.isRefreshing}
+        pullDistance={pullDistance}
+        threshold={threshold}
+        isRefreshing={isRefreshing}
       />
       <button
         type="button"
@@ -1298,7 +1303,7 @@ export function ZonesPage() {
         />
         DNS Zone History
       </button>
-      <div ref={pullToRefresh.containerRef} className="zones-page">
+      <div ref={containerRef} className="zones-page">
         <header className="zones-page__header">
           <div className="zones-page__header-content">
             <div className="zones-page__title-row">

@@ -1,12 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
 import type { Navigator } from 'react-router-dom';
-import { useContext } from 'react';
 
 /**
  * Hook to prevent navigation (both in-app and browser) when there are unsaved changes.
  *
- * Compatible with BrowserRouter (doesn't require data router).
+ * Compatible with BrowserRouter (doesn't require a data router). react-router's
+ * `useBlocker` only works with data routers, so in-app blocking is implemented by
+ * temporarily overriding the navigator's `push`/`replace` methods for the duration
+ * of the effect. That override mutates the navigation context's navigator object,
+ * which the react-hooks 7 `immutability` rule flags; the mutation is an intentional,
+ * cleaned-up side effect, so the rule is disabled for this effect.
  *
  * @param hasUnsavedChanges - Boolean indicating if there are unsaved changes
  * @param message - Custom message to display (optional)
@@ -31,9 +35,16 @@ export function useNavigationBlocker(
         currentLocation.current = location;
     }, [location]);
 
-    // Intercept navigator push/replace to show confirmation
+    // Intercept navigator push/replace to show confirmation.
+    /* eslint-disable react-hooks/immutability -- the effect below mutates the navigation context's
+       navigator object on purpose (restored in cleanup). */
     useEffect(() => {
-        if (!hasUnsavedChanges || !navigationContext || typeof navigationContext !== 'object' || !('navigator' in navigationContext)) {
+        if (
+            !hasUnsavedChanges ||
+            !navigationContext ||
+            typeof navigationContext !== 'object' ||
+            !('navigator' in navigationContext)
+        ) {
             return;
         }
 
@@ -80,6 +91,7 @@ export function useNavigationBlocker(
             (navigator as Navigator).push = originalPush;
             (navigator as Navigator).replace = originalReplace;
         };
+        /* eslint-enable react-hooks/immutability */
     }, [hasUnsavedChanges, message, navigationContext]);
 
     // Block browser navigation (refresh, close tab, external navigation)

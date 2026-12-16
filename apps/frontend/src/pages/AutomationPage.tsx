@@ -15,7 +15,14 @@ import {
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import { AppInput, AppTextarea } from "../components/common/AppInput";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import { GroupCredentialStatusBanner } from "../components/common/GroupCredentialStatusBanner";
@@ -387,14 +394,14 @@ function TimeWindowArc({
   const interactive = !!(onStartChange || onEndChange);
 
   const svgRef = useRef<SVGSVGElement>(null);
-  const draggingRef = useRef<"start" | "end" | null>(null);
+  const [draggingDot, setDraggingDot] = useState<"start" | "end" | null>(null);
   const [hovered, setHovered] = useState<"start" | "end" | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Always-fresh move handler — avoids stale closures in the mounted effect
-  const handleMoveRef = useRef<(cx: number, cy: number) => void>(() => {});
-  handleMoveRef.current = (clientX: number, clientY: number) => {
-    const which = draggingRef.current;
+  // Always-fresh move handler via useEffectEvent: reads current draggingDot /
+  // callbacks without re-subscribing the document listeners on every render.
+  const handleMove = useEffectEvent((clientX: number, clientY: number) => {
+    const which = draggingDot;
     if (!which) return;
     const svg = svgRef.current;
     if (!svg) return;
@@ -413,21 +420,20 @@ function TimeWindowArc({
     const time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
     if (which === "start") onStartChange?.(time);
     else onEndChange?.(time);
-  };
+  });
 
   useEffect(() => {
-    const onMouseMove = (e: MouseEvent) =>
-      handleMoveRef.current(e.clientX, e.clientY);
+    const onMouseMove = (e: MouseEvent) => handleMove(e.clientX, e.clientY);
     const onTouchMove = (e: TouchEvent) => {
       const t = e.touches[0];
       if (t) {
         e.preventDefault();
-        handleMoveRef.current(t.clientX, t.clientY);
+        handleMove(t.clientX, t.clientY);
       }
     };
     const onEnd = () => {
-      if (draggingRef.current) {
-        draggingRef.current = null;
+      if (draggingDot) {
+        setDraggingDot(null);
         setIsDragging(false);
         setHovered(null);
       }
@@ -442,12 +448,12 @@ function TimeWindowArc({
       document.removeEventListener("touchmove", onTouchMove);
       document.removeEventListener("touchend", onEnd);
     };
-  }, []); // mount/unmount only — handleMoveRef stays current via ref pattern
+  }, [draggingDot]); // re-subscribe only when the dragged dot changes
 
   const startDot = (e: React.MouseEvent | React.TouchEvent, which: "start" | "end") => {
     e.preventDefault();
     if (!interactive) return;
-    draggingRef.current = which;
+    setDraggingDot(which);
     setIsDragging(true);
   };
 
@@ -493,11 +499,11 @@ function TimeWindowArc({
   ] as const;
 
   const dotR = (which: "start" | "end") =>
-    hovered === which || (isDragging && draggingRef.current === which) ? 6 : 4;
+    hovered === which || (isDragging && draggingDot === which) ? 6 : 4;
 
   const dotCursor = (which: "start" | "end"): React.CSSProperties =>
     interactive
-      ? { cursor: isDragging && draggingRef.current === which ? "grabbing" : "grab" }
+      ? { cursor: isDragging && draggingDot === which ? "grabbing" : "grab" }
       : {};
 
   return (

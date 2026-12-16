@@ -801,7 +801,12 @@ export function DhcpPage() {
     }
   }, [loadDhcpScopes, selectedNodeId]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: !selectedNodeId,
@@ -4240,11 +4245,11 @@ export function DhcpPage() {
 
   return (
     <>
-      <section className="dhcp-page" ref={pullToRefresh.containerRef}>
+      <section className="dhcp-page" ref={containerRef}>
         <PullToRefreshIndicator
-          pullDistance={pullToRefresh.pullDistance}
-          threshold={pullToRefresh.threshold}
-          isRefreshing={pullToRefresh.isRefreshing}
+          pullDistance={pullDistance}
+          threshold={threshold}
+          isRefreshing={isRefreshing}
         />
 
         {activePageTab === "scopes" && (
