@@ -78,7 +78,8 @@ reproduction commands.
 ## Requirements
 
 - **Docker, OrbStack, or Podman (or similar)** (recommended for easiest deployment)
-- **OR Node.js 22+** (for running directly without Docker)
+- **OR Node.js 24+** (for running directly without Docker; the backend test
+  suite relies on Node's native `require(esm)` support, added in Node 24.9)
 - Access to one or more Technitium DNS servers (v15.3+ recommended; v14 and
   earlier are deprecated but remain best-effort compatible throughout
   Companion 1.x)
