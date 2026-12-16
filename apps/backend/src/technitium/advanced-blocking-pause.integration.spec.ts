@@ -57,7 +57,7 @@ describe("Advanced Blocking pause recovery and writer integration", () => {
     jest.spyOn(tech, "assertSessionConfigWriteTargets").mockResolvedValue();
     jest
       .spyOn(tech, "getNodeApps")
-      .mockResolvedValue({ hasAdvancedBlocking: true } as never);
+      .mockResolvedValue({ hasAdvancedBlocking: true });
     raw = { a: initial, b: initial };
     failedRead = failedWrite = ignoredWrite = false;
     reads = 0;
@@ -506,7 +506,7 @@ describe("Advanced Blocking pause recovery and writer integration", () => {
       advancedBlocking: {
         config: { ...snapshot.config!, enableBlocking: true },
       },
-    } as never);
+    });
     await history.restoreSnapshot("a", "saved");
     expect(rootFlag("a")).toBe(false);
     await pause.resumeNow();

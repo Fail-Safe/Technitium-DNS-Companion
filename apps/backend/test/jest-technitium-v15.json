@@ -5,6 +5,13 @@
   "testRegex": "technitium-v15\\.integration-spec\\.ts$",
   "testTimeout": 30000,
   "transform": {
-    "^.+\\.(t|j)s$": "ts-jest"
+    "^.+\\.(t|j)s$": [
+      "ts-jest",
+      {
+        "diagnostics": {
+          "ignoreCodes": [5011]
+        }
+      }
+    ]
   }
 }

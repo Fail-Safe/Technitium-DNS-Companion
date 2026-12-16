@@ -112,8 +112,8 @@ describe("DomainGroupsService", () => {
 
     service = new DomainGroupsService(
       companionDb,
-      mockAdvancedBlocking as unknown as AdvancedBlockingService,
-      mockTechnitium as unknown as TechnitiumService,
+      mockAdvancedBlocking,
+      mockTechnitium,
       {
         saveSnapshot: jest.fn().mockResolvedValue(undefined),
       } as unknown as DnsFilteringSnapshotService,
