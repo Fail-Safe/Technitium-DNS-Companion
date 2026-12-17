@@ -52,7 +52,7 @@
     "@types/supertest": "^6.0.2",
     "cross-env": "^10.1.0",
     "eslint": "^9.18.0",
-    "eslint-config-prettier": "^9.1.0",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-prettier": "^5.2.1",
     "globals": "^17.15.0",
     "jest": "^30.0.0",
