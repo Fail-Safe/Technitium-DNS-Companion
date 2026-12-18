@@ -9013,7 +9013,22 @@ export function LogsPage() {
                                   <strong>
                                     {blockDomainValue || "Unknown domain"}
                                   </strong>{" "}
-                                  on node <strong>{blockNodeLabel}</strong>.
+                                  on node{" "}
+                                  <strong>
+                                    {blockDialogBlockingMethod === "built-in"
+                                      ? blockNodeLabel
+                                      : blockWriteNodeLabel}
+                                  </strong>
+                                  {blockDialogBlockingMethod !== "built-in" &&
+                                    blockWriteNodeId !==
+                                      blockDialog?.entry.nodeId ? (
+                                      <>
+                                        {" "}
+                                        (query observed on {blockNodeLabel}).
+                                      </>
+                                    ) : (
+                                      "."
+                                    )}
                                 </>
                               );
                             }
