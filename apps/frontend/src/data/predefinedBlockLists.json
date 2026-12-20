@@ -167,6 +167,21 @@
                     "recommended": false
                 }
             ]
+        },
+        "netapi": {
+            "name": "NetAPI",
+            "website": "https://netapi.com/list-of-adult-websites/",
+            "description": "Adult website list built from a crawl of registered domains, updated daily",
+            "lists": [
+                {
+                    "id": "netapi-adult",
+                    "name": "NetAPI Adult Websites",
+                    "url": "https://netapi.com/api2/netapi-adult-strict.txt",
+                    "description": "Blocks adult content (~81K domains)",
+                    "category": "content",
+                    "recommended": false
+                }
+            ]
         }
     }
 }
