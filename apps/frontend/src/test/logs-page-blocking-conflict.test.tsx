@@ -185,6 +185,7 @@ const { apiFetchMock, pushToastMock, technitiumStateMock } = vi.hoisted(() => {
       reloadAdvancedBlocking: vi.fn(async () => {
         technitiumStateMock.advancedBlocking = advancedBlockingOverview;
       }),
+      getAdvancedBlockingSnapshot: vi.fn().mockResolvedValue(undefined),
       saveAdvancedBlockingConfig: vi.fn().mockResolvedValue(undefined),
       blockingStatus: undefined,
       loadingBlockingStatus: false,

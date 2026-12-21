@@ -34,6 +34,7 @@ import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import type {
   AdvancedBlockingConfig,
   AdvancedBlockingGroup,
+  AdvancedBlockingSnapshot,
 } from "../types/advancedBlocking";
 import {
   resolveAdvancedBlockingWriteNodeId,
@@ -525,6 +526,212 @@ const collectActionOverrides = (
   });
 
   return { selected, hasExact, regexMatches };
+};
+
+/**
+ * Detect a 409 revision conflict thrown by `saveAdvancedBlockingConfig`. The
+ * context attaches the HTTP status to the error; we also match the backend's
+ * conflict message as a fallback in case the status is unavailable.
+ */
+const isRevisionConflictError = (error: unknown): boolean => {
+  if (error instanceof Error) {
+    const status = (error as Error & { status?: number }).status;
+    if (status === 409) {
+      return true;
+    }
+    return error.message.includes(
+      "Advanced Blocking configuration changed after it was loaded",
+    );
+  }
+  return false;
+};
+
+/**
+ * Re-apply the user's allow/block intent onto a (possibly newer) Advanced
+ * Blocking config. This is the "rebase" half of conflict recovery: instead of
+ * submitting a config built from a stale snapshot, we recompute the desired
+ * per-group overrides against the fresh config so concurrent edits and comments
+ * are preserved. The delta logic mirrors the original save path exactly.
+ */
+const applyBlockingIntentToConfig = (
+  config: AdvancedBlockingConfig,
+  domain: string,
+  action: "block" | "allow",
+  mode: "exact" | "regex",
+  regexPattern: string,
+  selectedGroups: Set<string>,
+): AdvancedBlockingConfig => {
+  const updatedGroups = config.groups.map((group) => {
+    const shouldHave = selectedGroups.has(group.name);
+    const overrides = extractGroupOverrides(group, domain);
+
+    let nextBlocked = group.blocked;
+    let nextBlockedRegex = group.blockedRegex;
+    let nextAllowed = group.allowed;
+    let nextAllowedRegex = group.allowedRegex;
+
+    let blockedChanged = false;
+    let blockedRegexChanged = false;
+    let allowedChanged = false;
+    let allowedRegexChanged = false;
+
+    const ensureBlockedExact = () => {
+      if (!nextBlocked.includes(domain)) {
+        nextBlocked = [...nextBlocked, domain];
+        blockedChanged = true;
+      }
+    };
+
+    const removeBlockedExact = () => {
+      if (nextBlocked.includes(domain)) {
+        nextBlocked = nextBlocked.filter((value) => value !== domain);
+        blockedChanged = true;
+      }
+    };
+
+    const ensureBlockedRegex = (pattern: string) => {
+      if (!nextBlockedRegex.includes(pattern)) {
+        nextBlockedRegex = [...nextBlockedRegex, pattern];
+        blockedRegexChanged = true;
+      }
+    };
+
+    const removeBlockedRegex = (pattern: string) => {
+      if (nextBlockedRegex.includes(pattern)) {
+        nextBlockedRegex = nextBlockedRegex.filter(
+          (value) => value !== pattern,
+        );
+        blockedRegexChanged = true;
+      }
+    };
+
+    const ensureAllowedExact = () => {
+      if (!nextAllowed.includes(domain)) {
+        nextAllowed = [...nextAllowed, domain];
+        allowedChanged = true;
+      }
+    };
+
+    const removeAllowedExact = () => {
+      if (nextAllowed.includes(domain)) {
+        nextAllowed = nextAllowed.filter((value) => value !== domain);
+        allowedChanged = true;
+      }
+    };
+
+    const ensureAllowedRegex = (pattern: string) => {
+      if (!nextAllowedRegex.includes(pattern)) {
+        nextAllowedRegex = [...nextAllowedRegex, pattern];
+        allowedRegexChanged = true;
+      }
+    };
+
+    const removeAllowedRegex = (pattern: string) => {
+      if (nextAllowedRegex.includes(pattern)) {
+        nextAllowedRegex = nextAllowedRegex.filter(
+          (value) => value !== pattern,
+        );
+        allowedRegexChanged = true;
+      }
+    };
+
+    if (action === "block") {
+      if (shouldHave) {
+        if (mode === "regex") {
+          overrides.blockedRegexMatches.forEach((pattern) => {
+            if (pattern !== regexPattern) {
+              removeBlockedRegex(pattern);
+            }
+          });
+          if (regexPattern.length > 0) {
+            ensureBlockedRegex(regexPattern);
+          }
+          if (overrides.blockedExact) {
+            removeBlockedExact();
+          }
+        } else {
+          ensureBlockedExact();
+          overrides.blockedRegexMatches.forEach((pattern) =>
+            removeBlockedRegex(pattern),
+          );
+        }
+
+        if (overrides.allowedExact) {
+          removeAllowedExact();
+        }
+        overrides.allowedRegexMatches.forEach((pattern) =>
+          removeAllowedRegex(pattern),
+        );
+      } else {
+        removeBlockedExact();
+        overrides.blockedRegexMatches.forEach((pattern) =>
+          removeBlockedRegex(pattern),
+        );
+        if (mode === "regex" && regexPattern.length > 0) {
+          removeBlockedRegex(regexPattern);
+        }
+      }
+    } else {
+      if (shouldHave) {
+        if (mode === "regex") {
+          overrides.allowedRegexMatches.forEach((pattern) => {
+            if (pattern !== regexPattern) {
+              removeAllowedRegex(pattern);
+            }
+          });
+          if (regexPattern.length > 0) {
+            ensureAllowedRegex(regexPattern);
+          }
+          if (overrides.allowedExact) {
+            removeAllowedExact();
+          }
+        } else {
+          ensureAllowedExact();
+          overrides.allowedRegexMatches.forEach((pattern) =>
+            removeAllowedRegex(pattern),
+          );
+        }
+
+        if (overrides.blockedExact) {
+          removeBlockedExact();
+        }
+        overrides.blockedRegexMatches.forEach((pattern) =>
+          removeBlockedRegex(pattern),
+        );
+      } else {
+        removeAllowedExact();
+        overrides.allowedRegexMatches.forEach((pattern) =>
+          removeAllowedRegex(pattern),
+        );
+        if (mode === "regex" && regexPattern.length > 0) {
+          removeAllowedRegex(regexPattern);
+        }
+      }
+    }
+
+    if (
+      blockedChanged ||
+      blockedRegexChanged ||
+      allowedChanged ||
+      allowedRegexChanged
+    ) {
+      return {
+        ...group,
+        blocked: blockedChanged ? nextBlocked : group.blocked,
+        blockedRegex: blockedRegexChanged
+          ? nextBlockedRegex
+          : group.blockedRegex,
+        allowed: allowedChanged ? nextAllowed : group.allowed,
+        allowedRegex: allowedRegexChanged
+          ? nextAllowedRegex
+          : group.allowedRegex,
+      };
+    }
+
+    return group;
+  });
+
+  return { ...config, groups: updatedGroups };
 };
 
 const RESPONSE_BADGE_MAP = new Map<string, { icon: string; className: string }>(
@@ -1788,6 +1995,7 @@ export function LogsPage() {
     advancedBlockingError,
     reloadAdvancedBlocking,
     saveAdvancedBlockingConfig,
+    getAdvancedBlockingSnapshot,
     // Built-in blocking + blocking status
     blockingStatus,
     loadingBlockingStatus,
@@ -3640,6 +3848,14 @@ export function LogsPage() {
   const [blockDialog, setBlockDialog] = useState<
     BlockDialogState | undefined
   >();
+  // Fresh, uncached Advanced Blocking snapshot for the node the block dialog is
+  // acting on. The combined overview in context is cached on the backend (30s)
+  // and loaded once per session on this page, so its configRevision can go stale
+  // and cause a 409 on save. We fetch a fresh snapshot when the dialog opens and
+  // use it as the save baseline (and to rebase after a conflict).
+  const [blockDialogFreshSnapshot, setBlockDialogFreshSnapshot] = useState<
+    AdvancedBlockingSnapshot | undefined
+  >();
   const [blockSelectedGroups, setBlockSelectedGroups] = useState<Set<string>>(
     new Set<string>(),
   );
@@ -4094,6 +4310,16 @@ export function LogsPage() {
         );
         const groups = snapshot?.config?.groups ?? [];
 
+        // Fetch a fresh, uncached snapshot for the write node so the dialog's
+        // baseline (coverage + save revision) is current at open time. The cached
+        // overview above is only used as an immediate fallback while this loads.
+        setBlockDialogFreshSnapshot(undefined);
+        void getAdvancedBlockingSnapshot(writeNodeId).then((fresh) => {
+          if (fresh) {
+            setBlockDialogFreshSnapshot(fresh);
+          }
+        });
+
         // If this node's snapshot couldn't be fetched, don't pretend there are no groups.
         // Spinner UX: allow the modal to open and show loading/error states in-body.
         // Only hard-fail early if we already have a payload and it explicitly errored for this node.
@@ -4200,6 +4426,7 @@ export function LogsPage() {
       ensureAdvancedBlockingLoaded,
       ensureBlockingStatusLoaded,
       getUiBlockingMethodForNode,
+      getAdvancedBlockingSnapshot,
       displayMode,
       tailPaused,
       blockingStatus?.nodes,
@@ -4674,6 +4901,13 @@ export function LogsPage() {
       return undefined;
     }
 
+    // Prefer the fresh per-node snapshot fetched when the dialog opened; fall
+    // back to the cached overview while it loads. The fresh snapshot carries the
+    // current configRevision, which is what the save sends to the backend.
+    if (blockDialogFreshSnapshot) {
+      return blockDialogFreshSnapshot;
+    }
+
     const writeNodeId = resolveAdvancedBlockingWriteNodeId(
       nodes,
       blockDialog.entry.nodeId,
@@ -4681,7 +4915,7 @@ export function LogsPage() {
     return advancedBlocking?.nodes?.find(
       (snapshot) => snapshot.nodeId === writeNodeId,
     );
-  }, [advancedBlocking, blockDialog, nodes]);
+  }, [advancedBlocking, blockDialog, blockDialogFreshSnapshot, nodes]);
 
   const blockAvailableGroups = useMemo(
     () => blockDialogSnapshot?.config?.groups ?? [],
@@ -4917,6 +5151,7 @@ export function LogsPage() {
   const closeBlockDialog = useCallback(
     (reason?: "cancel" | "confirm" | "dismiss") => {
       setBlockDialog(undefined);
+      setBlockDialogFreshSnapshot(undefined);
       setBlockSelectedGroups(new Set<string>());
       setBlockError(undefined);
       setIsBlocking(false);
@@ -5075,187 +5310,21 @@ export function LogsPage() {
       }
     }
 
-    const updatedGroups = snapshot.config.groups.map((group) => {
-      const shouldHave = blockSelectedGroups.has(group.name);
-      const overrides = extractGroupOverrides(group, domain);
-
-      let nextBlocked = group.blocked;
-      let nextBlockedRegex = group.blockedRegex;
-      let nextAllowed = group.allowed;
-      let nextAllowedRegex = group.allowedRegex;
-
-      let blockedChanged = false;
-      let blockedRegexChanged = false;
-      let allowedChanged = false;
-      let allowedRegexChanged = false;
-
-      const ensureBlockedExact = () => {
-        if (!nextBlocked.includes(domain)) {
-          nextBlocked = [...nextBlocked, domain];
-          blockedChanged = true;
-        }
-      };
-
-      const removeBlockedExact = () => {
-        if (nextBlocked.includes(domain)) {
-          nextBlocked = nextBlocked.filter((value) => value !== domain);
-          blockedChanged = true;
-        }
-      };
-
-      const ensureBlockedRegex = (pattern: string) => {
-        if (!nextBlockedRegex.includes(pattern)) {
-          nextBlockedRegex = [...nextBlockedRegex, pattern];
-          blockedRegexChanged = true;
-        }
-      };
-
-      const removeBlockedRegex = (pattern: string) => {
-        if (nextBlockedRegex.includes(pattern)) {
-          nextBlockedRegex = nextBlockedRegex.filter(
-            (value) => value !== pattern,
-          );
-          blockedRegexChanged = true;
-        }
-      };
-
-      const ensureAllowedExact = () => {
-        if (!nextAllowed.includes(domain)) {
-          nextAllowed = [...nextAllowed, domain];
-          allowedChanged = true;
-        }
-      };
-
-      const removeAllowedExact = () => {
-        if (nextAllowed.includes(domain)) {
-          nextAllowed = nextAllowed.filter((value) => value !== domain);
-          allowedChanged = true;
-        }
-      };
-
-      const ensureAllowedRegex = (pattern: string) => {
-        if (!nextAllowedRegex.includes(pattern)) {
-          nextAllowedRegex = [...nextAllowedRegex, pattern];
-          allowedRegexChanged = true;
-        }
-      };
-
-      const removeAllowedRegex = (pattern: string) => {
-        if (nextAllowedRegex.includes(pattern)) {
-          nextAllowedRegex = nextAllowedRegex.filter(
-            (value) => value !== pattern,
-          );
-          allowedRegexChanged = true;
-        }
-      };
-
-      if (blockingAction === "block") {
-        if (shouldHave) {
-          if (blockMode === "regex") {
-            overrides.blockedRegexMatches.forEach((pattern) => {
-              if (pattern !== regexPattern) {
-                removeBlockedRegex(pattern);
-              }
-            });
-            if (regexPattern.length > 0) {
-              ensureBlockedRegex(regexPattern);
-            }
-            if (overrides.blockedExact) {
-              removeBlockedExact();
-            }
-          } else {
-            ensureBlockedExact();
-            overrides.blockedRegexMatches.forEach((pattern) =>
-              removeBlockedRegex(pattern),
-            );
-          }
-
-          if (overrides.allowedExact) {
-            removeAllowedExact();
-          }
-          overrides.allowedRegexMatches.forEach((pattern) =>
-            removeAllowedRegex(pattern),
-          );
-        } else {
-          removeBlockedExact();
-          overrides.blockedRegexMatches.forEach((pattern) =>
-            removeBlockedRegex(pattern),
-          );
-          if (blockMode === "regex" && regexPattern.length > 0) {
-            removeBlockedRegex(regexPattern);
-          }
-        }
-      } else {
-        if (shouldHave) {
-          if (blockMode === "regex") {
-            overrides.allowedRegexMatches.forEach((pattern) => {
-              if (pattern !== regexPattern) {
-                removeAllowedRegex(pattern);
-              }
-            });
-            if (regexPattern.length > 0) {
-              ensureAllowedRegex(regexPattern);
-            }
-            if (overrides.allowedExact) {
-              removeAllowedExact();
-            }
-          } else {
-            ensureAllowedExact();
-            overrides.allowedRegexMatches.forEach((pattern) =>
-              removeAllowedRegex(pattern),
-            );
-          }
-
-          if (overrides.blockedExact) {
-            removeBlockedExact();
-          }
-          overrides.blockedRegexMatches.forEach((pattern) =>
-            removeBlockedRegex(pattern),
-          );
-        } else {
-          removeAllowedExact();
-          overrides.allowedRegexMatches.forEach((pattern) =>
-            removeAllowedRegex(pattern),
-          );
-          if (blockMode === "regex" && regexPattern.length > 0) {
-            removeAllowedRegex(regexPattern);
-          }
-        }
-      }
-
-      if (
-        blockedChanged ||
-        blockedRegexChanged ||
-        allowedChanged ||
-        allowedRegexChanged
-      ) {
-        return {
-          ...group,
-          blocked: blockedChanged ? nextBlocked : group.blocked,
-          blockedRegex: blockedRegexChanged
-            ? nextBlockedRegex
-            : group.blockedRegex,
-          allowed: allowedChanged ? nextAllowed : group.allowed,
-          allowedRegex: allowedRegexChanged
-            ? nextAllowedRegex
-            : group.allowedRegex,
-        };
-      }
-
-      return group;
-    });
-
-    const updatedConfig: AdvancedBlockingConfig = {
-      ...snapshot.config,
-      groups: updatedGroups,
-    };
+    const updatedConfig = applyBlockingIntentToConfig(
+      snapshot.config,
+      domain,
+      blockingAction,
+      blockMode,
+      regexPattern,
+      blockSelectedGroups,
+    );
 
     try {
       setIsBlocking(true);
       await saveAdvancedBlockingConfig(
         blockWriteNodeId,
         updatedConfig,
-        undefined,
+        snapshot.configRevision,
         domain,
       );
 
@@ -5274,6 +5343,48 @@ export function LogsPage() {
 
       closeBlockDialog("confirm");
     } catch (error) {
+      // Conflict recovery: the config changed after we loaded it (409). Fetch a
+      // fresh snapshot, re-apply the user's intent onto it, and retry once. This
+      // preserves concurrent edits and comments instead of forcing the user to
+      // cancel and start over.
+      if (isRevisionConflictError(error)) {
+        try {
+          const fresh = await getAdvancedBlockingSnapshot(blockWriteNodeId);
+          if (fresh?.config) {
+            const rebased = applyBlockingIntentToConfig(
+              fresh.config,
+              domain,
+              blockingAction,
+              blockMode,
+              regexPattern,
+              blockSelectedGroups,
+            );
+            await saveAdvancedBlockingConfig(
+              blockWriteNodeId,
+              rebased,
+              fresh.configRevision,
+              domain,
+            );
+
+            if (displayMode === "tail" && tailPaused) {
+              applyTailModeAdminActionPatch({
+                nodeId: blockDialog.entry.nodeId,
+                domain,
+                action: blockingAction,
+                blockingMethod: "advanced",
+              });
+            } else {
+              setRefreshTick((prev) => prev + 1);
+            }
+
+            closeBlockDialog("confirm");
+            return;
+          }
+        } catch {
+          // Rebase failed; fall through to surface the original conflict error.
+        }
+      }
+
       setBlockError(
         error instanceof Error ? error.message : "Failed to apply block.",
       );
@@ -5289,6 +5400,7 @@ export function LogsPage() {
     blockingAction,
     closeBlockDialog,
     saveAdvancedBlockingConfig,
+    getAdvancedBlockingSnapshot,
     setRefreshTick,
     setBlockError,
     setIsBlocking,

@@ -129,6 +129,19 @@ export interface TechnitiumState {
     snapshotNote?: string,
     cacheDomain?: string,
     commentBatch?: AdvancedBlockingCommentSaveBatch,
+    expectedRevision?: string,
+  ) => Promise<AdvancedBlockingSnapshot | undefined>;
+  /**
+   * Fetch a fresh, uncached Advanced Blocking snapshot for a single node.
+   *
+   * The combined `/nodes/advanced-blocking` overview is cached on the backend
+   * for 30 seconds and is loaded once per session on the Logs page, so its
+   * `configRevision` can go stale. This hits the per-node endpoint (not cached)
+   * to get the current config + revision, which callers use to rebase a save
+   * after a revision conflict.
+   */
+  getAdvancedBlockingSnapshot: (
+    nodeId: string,
   ) => Promise<AdvancedBlockingSnapshot | undefined>;
   loadAdvancedBlockingRawConfig: (
     nodeId: string,
@@ -539,6 +552,36 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
   const [advancedBlocking, setAdvancedBlocking] = useState<
     AdvancedBlockingOverview | undefined
   >();
+  // Mirror of the latest overview for use inside callbacks without forcing them
+  // to depend on `advancedBlocking` (which would recreate them on every overview
+  // change and churn consumers). Kept in sync by the state setter below.
+  const advancedBlockingRef = useRef<AdvancedBlockingOverview | undefined>(
+    undefined,
+  );
+  const setAdvancedBlockingOverview = useCallback(
+    (
+      updater:
+        | AdvancedBlockingOverview
+        | undefined
+        | ((
+            previous: AdvancedBlockingOverview | undefined,
+          ) => AdvancedBlockingOverview | undefined),
+    ) => {
+      setAdvancedBlocking((previous) => {
+        const next =
+          typeof updater === "function"
+            ? (
+                updater as (
+                  previous: AdvancedBlockingOverview | undefined,
+                ) => AdvancedBlockingOverview | undefined
+              )(previous)
+            : updater;
+        advancedBlockingRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
   const [loadingAdvancedBlocking, setLoadingAdvancedBlocking] =
     useState<boolean>(false);
   const [advancedBlockingError, setAdvancedBlockingError] = useState<
@@ -1232,19 +1275,19 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
 
       const raw = await response.text();
       if (!raw) {
-        setAdvancedBlocking(undefined);
+        setAdvancedBlockingOverview(undefined);
         return;
       }
 
       const data = JSON.parse(raw) as AdvancedBlockingOverview | null;
-      setAdvancedBlocking(data ?? undefined);
+      setAdvancedBlockingOverview(data ?? undefined);
     } catch (error) {
-      setAdvancedBlocking(undefined);
+      setAdvancedBlockingOverview(undefined);
       setAdvancedBlockingError((error as Error).message);
     } finally {
       setLoadingAdvancedBlocking(false);
     }
-  }, []);
+  }, [setAdvancedBlockingOverview]);
 
   const saveAdvancedBlockingConfig = useCallback(
     async (
@@ -1253,9 +1296,10 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
       snapshotNote?: string,
       cacheDomain?: string,
       commentBatch?: AdvancedBlockingCommentSaveBatch,
+      expectedRevision?: string,
     ) => {
       try {
-        const sourceSnapshot = advancedBlocking?.nodes.find(
+        const sourceSnapshot = advancedBlockingRef.current?.nodes.find(
           (snapshot) => snapshot.nodeId === nodeId,
         );
         const response = await apiFetch(
@@ -1266,7 +1310,9 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
             body: JSON.stringify({
               config,
               configRevision:
-                commentBatch?.configRevision ?? sourceSnapshot?.configRevision,
+                expectedRevision ??
+                commentBatch?.configRevision ??
+                sourceSnapshot?.configRevision,
               configNodeId:
                 commentBatch?.configNodeId ?? sourceSnapshot?.nodeId,
               commentMutations: commentBatch?.mutations,
@@ -1289,10 +1335,12 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
           } catch {
             // Fall back to the status-based message below.
           }
-          throw new Error(
+          const error = new Error(
             message ??
               `Failed to save Advanced Blocking config (${response.status})`,
-          );
+          ) as Error & { status?: number };
+          error.status = response.status;
+          throw error;
         }
 
         const snapshot = (await response.json()) as AdvancedBlockingSnapshot;
@@ -1300,7 +1348,7 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
         // The GET `/nodes/advanced-blocking` endpoint is intentionally cached on the backend.
         // To avoid a confusing "save succeeded but UI didn't change" moment, patch the
         // in-memory overview with the authoritative snapshot we just received.
-        setAdvancedBlocking((previous) =>
+        setAdvancedBlockingOverview((previous) =>
           replaceAdvancedBlockingSnapshot(previous, snapshot),
         );
 
@@ -1311,7 +1359,22 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
           );
       }
     },
-    [advancedBlocking],
+    [setAdvancedBlockingOverview],
+  );
+
+  const getAdvancedBlockingSnapshot = useCallback(
+    async (nodeId: string) => {
+      // Per-node endpoint; NOT cached on the backend, so this always reflects the
+      // live config and its current revision.
+      const response = await apiFetch(
+        `/nodes/${encodeURIComponent(nodeId)}/advanced-blocking`,
+      );
+      if (!response.ok) {
+        return undefined;
+      }
+      return (await response.json()) as AdvancedBlockingSnapshot;
+    },
+    [],
   );
 
   const loadAdvancedBlockingRawConfig = useCallback(
@@ -1326,13 +1389,13 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
       }
       const result = (await response.json()) as AdvancedBlockingRawConfig;
       if (result.snapshot) {
-        setAdvancedBlocking((previous) =>
+        setAdvancedBlockingOverview((previous) =>
           replaceAdvancedBlockingSnapshot(previous, result.snapshot!),
         );
       }
       return result;
     },
-    [],
+    [setAdvancedBlockingOverview],
   );
 
   const saveAdvancedBlockingRawConfig = useCallback(
@@ -1364,13 +1427,13 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
       }
       const result = (await response.json()) as AdvancedBlockingRawConfig;
       if (result.snapshot) {
-        setAdvancedBlocking((previous) =>
+        setAdvancedBlockingOverview((previous) =>
           replaceAdvancedBlockingSnapshot(previous, result.snapshot!),
         );
       }
       return result;
     },
-    [],
+    [setAdvancedBlockingOverview],
   );
 
   const mutateAdvancedBlockingComment = useCallback(
@@ -1401,13 +1464,13 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
       }
       const result = (await response.json()) as AdvancedBlockingRawConfig;
       if (result.snapshot) {
-        setAdvancedBlocking((previous) =>
+        setAdvancedBlockingOverview((previous) =>
           replaceAdvancedBlockingSnapshot(previous, result.snapshot!),
         );
       }
       return result;
     },
-    [],
+    [setAdvancedBlockingOverview],
   );
 
   const buildLogQuery = useCallback((filters?: TechnitiumQueryLogFilters) => {
@@ -3237,6 +3300,7 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
       reloadAdvancedBlocking,
       fetchNodeOverviews,
       saveAdvancedBlockingConfig,
+      getAdvancedBlockingSnapshot,
       loadAdvancedBlockingRawConfig,
       saveAdvancedBlockingRawConfig,
       mutateAdvancedBlockingComment,
@@ -3330,6 +3394,7 @@ export function TechnitiumProvider({ children }: { children: ReactNode }) {
       reloadAdvancedBlocking,
       fetchNodeOverviews,
       saveAdvancedBlockingConfig,
+      getAdvancedBlockingSnapshot,
       loadAdvancedBlockingRawConfig,
       saveAdvancedBlockingRawConfig,
       mutateAdvancedBlockingComment,
