@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useToast } from "../../context/useToast";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import type {
     ZoneSnapshot,
     ZoneSnapshotCreateRequest,
@@ -271,10 +272,10 @@ export const ZoneSnapshotDrawer: React.FC<ZoneSnapshotDrawerProps> = ({
     return snapshotDetails.get(viewSnapshotId) ?? null;
   }, [snapshotDetails, viewSnapshotId]);
 
-  useEffect(() => {
+  useAdjustOnChange(viewSnapshotId, () => {
     // Reset per-zone expanded state when changing which snapshot is being viewed.
     setViewExpandedZoneDetails(new Set());
-  }, [viewSnapshotId]);
+  });
 
   const toggleViewZoneDetails = useCallback((zoneName: string) => {
     const normalized = zoneName?.trim();
@@ -314,31 +315,65 @@ export const ZoneSnapshotDrawer: React.FC<ZoneSnapshotDrawerProps> = ({
     }
   }, [listSnapshots, nodeId, pushToast]);
 
-  useEffect(() => {
+  useAdjustOnChange(`${isOpen}:${nodeId ?? ""}`, () => {
     if (isOpen && nodeId) {
-      refresh();
+      setLoading(true);
+      setError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, nodeId]);
+  });
 
   useEffect(() => {
-    if (!isOpen) return;
-    const zoneList = (initialZones ?? []).filter(Boolean);
-    setCreateZonesDraft(zoneList.length > 0 ? zoneList.join("\n") : "");
-    setCreateNoteDraft("");
-  }, [initialZones, isOpen]);
+    if (!isOpen || !nodeId) {
+      return;
+    }
 
-  useEffect(() => {
-    setViewSnapshotId(null);
-    setViewError(null);
-    setDeleteDialogSnapshotId(null);
-    setRestoreDialogSnapshotId(null);
-    setCreateDialogOpen(false);
-    setNoteEditingId(null);
-    setNoteDraft("");
-    setCreateZonesDraft((initialZones ?? []).filter(Boolean).join("\n"));
-    setCreateNoteDraft("");
-  }, [nodeId, initialZones]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await listSnapshots(nodeId);
+        if (cancelled) return;
+        setSnapshots(data);
+        setRefreshedAt(new Date().toISOString());
+      } catch (err) {
+        if (cancelled) return;
+        const message =
+          err instanceof Error ? err.message : "Failed to load snapshots.";
+        setError(message);
+        pushToast({ message, tone: "error", timeout: 6000 });
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, nodeId, listSnapshots, pushToast]);
+
+  useAdjustOnChange(
+    `${isOpen}:${(initialZones ?? []).filter(Boolean).join("\n")}`,
+    () => {
+      if (!isOpen) return;
+      const zoneList = (initialZones ?? []).filter(Boolean);
+      setCreateZonesDraft(zoneList.length > 0 ? zoneList.join("\n") : "");
+      setCreateNoteDraft("");
+    },
+  );
+
+  useAdjustOnChange(
+    `${nodeId ?? ""}:${(initialZones ?? []).filter(Boolean).join("\n")}`,
+    () => {
+      setViewSnapshotId(null);
+      setViewError(null);
+      setDeleteDialogSnapshotId(null);
+      setRestoreDialogSnapshotId(null);
+      setCreateDialogOpen(false);
+      setNoteEditingId(null);
+      setNoteDraft("");
+      setCreateZonesDraft((initialZones ?? []).filter(Boolean).join("\n"));
+      setCreateNoteDraft("");
+    },
+  );
 
   const openCreateDialog = () => {
     if (!nodeId) return;
@@ -531,34 +566,48 @@ export const ZoneSnapshotDrawer: React.FC<ZoneSnapshotDrawerProps> = ({
     setRestoreDialogSnapshotId(snapshotId);
   };
 
-  useEffect(() => {
-    if (!nodeId || !restoreDialogSnapshotId) return;
-
+  useAdjustOnChange(restoreDialogSnapshotId, () => {
+    if (!restoreDialogSnapshotId) {
+      setRestoreDetailLoading(false);
+      setRestoreDetailError(null);
+      return;
+    }
     if (snapshotDetails.has(restoreDialogSnapshotId)) {
       setRestoreDetailLoading(false);
       setRestoreDetailError(null);
       return;
     }
-
     setRestoreDetailLoading(true);
     setRestoreDetailError(null);
+  });
 
-    (async () => {
+  useEffect(() => {
+    if (!nodeId || !restoreDialogSnapshotId) return;
+    if (snapshotDetails.has(restoreDialogSnapshotId)) return;
+
+    let cancelled = false;
+    void (async () => {
       try {
         const detail = await getSnapshotDetail(nodeId, restoreDialogSnapshotId);
+        if (cancelled) return;
         setSnapshotDetails((prev) => {
           const next = new Map(prev);
           next.set(restoreDialogSnapshotId, detail);
           return next;
         });
       } catch (err) {
+        if (cancelled) return;
         setRestoreDetailError(
           err instanceof Error ? err.message : "Failed to load snapshot.",
         );
       } finally {
-        setRestoreDetailLoading(false);
+        if (!cancelled) setRestoreDetailLoading(false);
       }
     })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [getSnapshotDetail, nodeId, restoreDialogSnapshotId, snapshotDetails]);
 
   const toggleRestoreZone = useCallback((zoneName: string) => {

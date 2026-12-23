@@ -29,6 +29,7 @@ import { PullToRefreshIndicator } from "../components/common/PullToRefreshIndica
 import { apiFetch, apiFetchStatus, getAuthRedirectReason } from "../config";
 import { useTechnitiumState } from "../context/useTechnitiumState";
 import { useToast } from "../context/useToast";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import { useDebouncedLogFilters } from "../hooks/useDebouncedLogFilters";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import type {
@@ -798,503 +799,6 @@ const classifyResponseType = (value?: string) => {
   return { icon: "I", className: "logs-page__response-badge--info" };
 };
 
-const buildTableColumns = (
-  onStatusClick: (
-    entry: TechnitiumCombinedQueryLogEntry,
-    forceToggle?: boolean,
-  ) => void,
-  onClientClick: (
-    entry: TechnitiumCombinedQueryLogEntry,
-    shiftKey: boolean,
-  ) => void,
-  onDomainClick: (
-    entry: TechnitiumCombinedQueryLogEntry,
-    shiftKey: boolean,
-  ) => void,
-  onDomainHover: (entry: TechnitiumCombinedQueryLogEntry) => void,
-  selectedDomains: Set<string>,
-  onToggleDomain: (domain: string) => void,
-  domainToGroupMap: Map<string, number>,
-  domainGroupDetailsMap: Map<string, DomainGroupDetails>,
-): ColumnDefinition[] => {
-  return [
-    {
-      id: "group-badge",
-      label: "",
-      className: "logs-page__col--group-badge",
-      cellClassName: "logs-page__cell--group-badge",
-      render: (entry) => {
-        const domain = entry.qname ?? "";
-        const groupNumber = domainToGroupMap.get(domain);
-        const groupDetails = domainGroupDetailsMap.get(domain);
-
-        if (groupNumber === undefined || !groupDetails) {
-          return null;
-        }
-
-        // Build tooltip content
-        const tooltipLines: string[] = [];
-        tooltipLines.push(`Group ${groupNumber}: ${groupDetails.groupName}`);
-        tooltipLines.push("━━━━━━━━━━━━━━━━");
-
-        if (groupDetails.blockedExact) {
-          tooltipLines.push("✓ Blocked (Exact Match)");
-          tooltipLines.push(`  • ${domain}`);
-        } else if (groupDetails.blockedRegexMatches.length > 0) {
-          tooltipLines.push("✓ Blocked (Regex Match)");
-          groupDetails.blockedRegexMatches.forEach((pattern) => {
-            tooltipLines.push(`  • Pattern: ${pattern}`);
-          });
-        }
-
-        if (groupDetails.allowedExact) {
-          tooltipLines.push("✓ Allowed (Exact Match)");
-          tooltipLines.push(`  • ${domain}`);
-        } else if (groupDetails.allowedRegexMatches.length > 0) {
-          tooltipLines.push("✓ Allowed (Regex Match)");
-          groupDetails.allowedRegexMatches.forEach((pattern) => {
-            tooltipLines.push(`  • Pattern: ${pattern}`);
-          });
-        }
-
-        const tooltipText = tooltipLines.join("\n");
-
-        return (
-          <div
-            className={`logs-page__group-badge logs-page__group-badge--${groupNumber}`}
-            title={tooltipText}
-          >
-            {groupNumber}
-          </div>
-        );
-      },
-    } as ColumnDefinition,
-    {
-      id: "select",
-      label: "", // Will be handled separately with select-all checkbox
-      className: "logs-page__col--select",
-      cellClassName: "logs-page__cell--select",
-      render: (entry) => {
-        const domain = entry.qname;
-        if (!domain) {
-          return null;
-        }
-        return (
-          <input
-            type="checkbox"
-            checked={selectedDomains.has(domain)}
-            onChange={() => onToggleDomain(domain)}
-            onClick={(e) => e.stopPropagation()}
-            aria-label={`Select ${domain}`}
-          />
-        );
-      },
-    } as ColumnDefinition,
-    {
-      id: "timestamp",
-      label: "Timestamp",
-      className: "logs-page__col--timestamp",
-      cellClassName: "logs-page__cell--timestamp",
-      render: (entry) => new Date(entry.timestamp).toLocaleString(),
-    },
-    {
-      id: "node",
-      label: "Node",
-      className: "logs-page__col--node",
-      render: (entry) => entry.nodeId,
-    },
-    {
-      id: "client",
-      label: "Client",
-      className: "logs-page__col--client",
-      cellClassName: "logs-page__cell--clickable",
-      render: (entry) => {
-        const hasHostname =
-          entry.clientName && entry.clientName.trim().length > 0;
-        const hasIp =
-          entry.clientIpAddress && entry.clientIpAddress.trim().length > 0;
-
-        if (!hasHostname && !hasIp) {
-          return "—";
-        }
-
-        return (
-          <div
-            className="logs-page__client-info"
-            data-copy-ip={hasIp ? entry.clientIpAddress : undefined}
-            data-copy-hostname={hasHostname ? entry.clientName : undefined}
-            onMouseDown={(e) => {
-              // Prevent the browser from initiating text selection on Shift+Click.
-              // (Shift is also used as a modifier for filter composition.)
-              if (e.shiftKey) e.preventDefault();
-            }}
-            onClick={(e) => {
-              // Also prevent selection in cases where the browser already started selecting.
-              if (e.shiftKey) e.preventDefault();
-              onClientClick(entry, e.shiftKey);
-            }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onClientClick(entry, e.shiftKey);
-              }
-            }}
-          >
-            {hasHostname && hasIp ? (
-              <>
-                <div className="logs-page__client-hostname">
-                  {entry.clientName}
-                </div>
-                <div className="logs-page__client-ip">
-                  {entry.clientIpAddress}
-                </div>
-              </>
-            ) : hasHostname ? (
-              <div className="logs-page__client-hostname">
-                {entry.clientName}
-              </div>
-            ) : (
-              <div className="logs-page__client-ip">
-                {entry.clientIpAddress}
-              </div>
-            )}
-          </div>
-        );
-      },
-      getTitle: (entry) => {
-        const parts: string[] = [];
-        if (entry.clientName) parts.push(entry.clientName);
-        if (entry.clientIpAddress) parts.push(entry.clientIpAddress);
-        const tooltip = parts.length > 0 ? parts.join(" - ") : undefined;
-        return tooltip ? `${tooltip} (click to filter)` : "Click to filter";
-      },
-    },
-    {
-      id: "response",
-      label: "Response",
-      className: "logs-page__col--response",
-      cellClassName: "logs-page__cell--response",
-      render: (entry) => {
-        const label = entry.responseType ?? "—";
-
-        if (!entry.responseType) {
-          return label;
-        }
-
-        const { icon, className } = classifyResponseType(entry.responseType);
-
-        return (
-          <span
-            className={`logs-page__response-badge ${className}`}
-            data-copy-value={label}
-          >
-            <span className="logs-page__response-badge-icon" aria-hidden="true">
-              {icon}
-            </span>
-            <span>{label}</span>
-          </span>
-        );
-      },
-      getTitle: (entry) => entry.responseType ?? undefined,
-    },
-    {
-      id: "responseTime",
-      label: "Response time",
-      className: "logs-page__col--response-time",
-      optionalKey: "responseTime",
-      render: (entry) => {
-        const formattedTime = formatResponseRtt(entry.responseRtt);
-        const tooltip = getResponseTimeTooltip(entry);
-        const copyValue = formattedTime === "—" ? undefined : formattedTime;
-
-        if (tooltip) {
-          return (
-            <span
-              data-tooltip-id="response-time-tooltip"
-              data-tooltip-content={tooltip}
-              data-copy-value={copyValue}
-            >
-              {formattedTime}
-            </span>
-          );
-        }
-
-        return <span data-copy-value={copyValue}>{formattedTime}</span>;
-      },
-    },
-    {
-      id: "status",
-      label: "Status",
-      className: "logs-page__col--status",
-      cellClassName: "logs-page__cell--status",
-      render: (entry) => {
-        const blocked = isEntryBlocked(entry);
-        const statusClass = blocked
-          ? "logs-page__status-button--blocked"
-          : "logs-page__status-button--allowed";
-        const label = blocked ? "Blocked" : "Allowed";
-        const hoverLabel = blocked ? "Allow?" : "Block?";
-
-        return (
-          <button
-            type="button"
-            className={`badge logs-page__status-button ${statusClass}`}
-            data-copy-value={label}
-            onClick={(event) => {
-              event.stopPropagation();
-              onStatusClick(entry);
-            }}
-          >
-            <span className="logs-page__status-label logs-page__status-label--default">
-              {label}
-            </span>
-            <span className="logs-page__status-label logs-page__status-label--hover">
-              {hoverLabel}
-            </span>
-          </button>
-        );
-      },
-    },
-    {
-      id: "protocol",
-      label: "Protocol",
-      className: "logs-page__col--protocol",
-      optionalKey: "protocol",
-      render: (entry) => entry.protocol ?? "—",
-    },
-    {
-      id: "rcode",
-      label: "RCode",
-      className: "logs-page__col--rcode",
-      render: (entry) => entry.rcode ?? "—",
-    },
-    {
-      id: "qtype",
-      label: "QType",
-      className: "logs-page__col--qtype",
-      render: (entry) => entry.qtype ?? "—",
-    },
-    {
-      id: "qclass",
-      label: "QClass",
-      className: "logs-page__col--qclass",
-      optionalKey: "qclass",
-      render: (entry) => entry.qclass ?? "—",
-    },
-    {
-      id: "domain",
-      label: "Domain",
-      className: "logs-page__col--domain",
-      cellClassName: "logs-page__cell--domain logs-page__cell--clickable",
-      render: (entry) => {
-        const domain = entry.qname ?? "—";
-        if (domain === "—") {
-          return domain;
-        }
-
-        /**
-         * SECURITY NOTE (XSS):
-         * This column builds a small HTML snippet for the tooltip and later renders it via
-         * `dangerouslySetInnerHTML` (see the shared tooltip render() below).
-         *
-         * Query logs (domains/answers/etc.) can be influenced by network clients, so treat
-         * these values as untrusted input.
-         *
-         * Mitigation:
-         * - Every dynamic/untrusted value interpolated into the tooltip HTML MUST be escaped
-         *   using `escapeTooltipHtml()`.
-         * - Only static markup (our own <div>/<strong> structure and a few CSS classes) is
-         *   allowed to remain unescaped.
-         *
-         * If you add new fields to this tooltip, do not interpolate raw values.
-         */
-        const escapeTooltipHtml = (value: string): string => {
-          return value
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#39;");
-        };
-
-        const isBlocked = isEntryBlocked(entry);
-
-        // Build comprehensive tooltip with entry and block/allow information
-        const groupDetails = domainGroupDetailsMap.get(domain);
-
-        // Build HTML string for tooltip content.
-        // IMPORTANT: Any dynamic values must be escaped via `escapeTooltipHtml()`.
-        // let tooltipHtml = `<div style="font-family: 'Menlo, Monaco, Consolas, monospace'; line-height: 1.5;">`;
-        let tooltipHtml = `<div><strong>Domain:</strong> ${escapeTooltipHtml(domain)}</div>`;
-        tooltipHtml += `<div><strong>Type:</strong> ${escapeTooltipHtml(entry.qtype ?? "Unknown")}</div>`;
-
-        if (entry.responseType) {
-          const iconChar =
-            entry.responseType === "Blocked"
-              ? "🚫"
-              : entry.responseType === "Allowed"
-                ? "✅"
-                : "📄";
-          tooltipHtml += `<div style="margin-top: 8px;"><strong>Status:</strong> ${iconChar} ${escapeTooltipHtml(entry.responseType)}</div>`;
-        }
-
-        if (groupDetails) {
-          tooltipHtml += `<div style="margin-top: 8px;"><div><strong>Group:</strong> ${escapeTooltipHtml(groupDetails.groupName)}</div>`;
-          if (groupDetails.blockedExact) {
-            tooltipHtml += `<div class="tooltip-blocked" style="margin-left: 12px;">→ Blocked (Exact Match)</div>`;
-          }
-          if (groupDetails.blockedRegexMatches.length > 0) {
-            tooltipHtml += `<div style="margin-left: 12px;"><div class="tooltip-blocked">→ Blocked by Regex:</div>`;
-            groupDetails.blockedRegexMatches.forEach((pattern) => {
-              tooltipHtml += `<div style="margin-left: 24px; font-size: 12px;">${escapeTooltipHtml(pattern)}</div>`;
-            });
-            tooltipHtml += `</div>`;
-          }
-          if (groupDetails.allowedExact) {
-            tooltipHtml += `<div class="tooltip-allowed" style="margin-left: 12px;">→ Allowed (Exact Match)</div>`;
-          }
-          if (groupDetails.allowedRegexMatches.length > 0) {
-            tooltipHtml += `<div style="margin-left: 12px;"><div class="tooltip-allowed">→ Allowed by Regex:</div>`;
-            groupDetails.allowedRegexMatches.forEach((pattern) => {
-              tooltipHtml += `<div style="margin-left: 24px; font-size: 12px;">${escapeTooltipHtml(pattern)}</div>`;
-            });
-            tooltipHtml += `</div>`;
-          }
-          tooltipHtml += `</div>`;
-        }
-
-        if (entry.answer) {
-          const answers = entry.answer.split(",").map((a) => a.trim());
-          tooltipHtml += `<div style="margin-top: 8px;"><div><strong>Answer:</strong></div>`;
-
-          if (answers.length > 1) {
-            // Helper to check if a record type can chain to other records
-            const isChainableRecord = (answer: string): boolean => {
-              const upper = answer.toUpperCase();
-              return (
-                upper.startsWith("CNAME ") ||
-                upper.startsWith("DNAME ") ||
-                upper.startsWith("SRV ") ||
-                upper.startsWith("MX ")
-              );
-            };
-
-            const hasChainableRecord = answers.some((a) =>
-              isChainableRecord(a),
-            );
-
-            // Pre-calculate indent levels for each record
-            const recordLevels: number[] = [];
-            let currentIndentLevel = 0;
-            let lastWasChainable = false;
-            let hasSeenFirstNonChainable = false;
-
-            answers.forEach((answer, index) => {
-              const isChainable = isChainableRecord(answer);
-
-              if (index > 0) {
-                if (lastWasChainable && isChainable) {
-                  currentIndentLevel++;
-                } else if (
-                  lastWasChainable &&
-                  !isChainable &&
-                  !hasSeenFirstNonChainable
-                ) {
-                  currentIndentLevel++;
-                  hasSeenFirstNonChainable = true;
-                }
-              }
-
-              recordLevels.push(currentIndentLevel);
-              lastWasChainable = isChainable;
-            });
-
-            // Now render with proper branch characters
-            answers.forEach((answer, index) => {
-              const level = recordLevels[index];
-
-              // Build the tree branch with box-drawing characters
-              let branch = "";
-              if (hasChainableRecord && index > 0) {
-                // Check if there are more records at the same level after this one
-                let hasMoreAtSameLevel = false;
-                for (let i = index + 1; i < answers.length; i++) {
-                  if (recordLevels[i] === level) {
-                    hasMoreAtSameLevel = true;
-                    break;
-                  } else if (recordLevels[i] < level) {
-                    // We've gone back to a shallower level, no more peers
-                    break;
-                  }
-                }
-
-                // Use ├ if there are more at same level, └ if this is the last at this level
-                branch = hasMoreAtSameLevel ? "├─→ " : "└─→ ";
-              }
-
-              const indent = "&nbsp;&nbsp;&nbsp;&nbsp;".repeat(level);
-              tooltipHtml += `<div style="margin-left: 12px; font-size: 12px;">${indent}${branch}${escapeTooltipHtml(answer)}</div>`;
-            });
-          } else {
-            // Single answer
-            tooltipHtml += `<div style="margin-left: 12px; font-size: 12px;">${escapeTooltipHtml(answers[0])}</div>`;
-          }
-
-          tooltipHtml += `</div>`;
-        }
-
-        tooltipHtml += `<div style="margin-top: 12px; font-size: 12px; opacity: 0.8;">💡 Click to filter logs by this domain</div>`;
-        tooltipHtml += `</div>`;
-
-        return (
-          <span
-            onMouseDown={(e) => {
-              // Prevent the browser from initiating text selection on Shift+Click.
-              // (Shift is also used as a modifier for filter composition.)
-              if (e.shiftKey) e.preventDefault();
-            }}
-            onClick={(e) => {
-              // Also prevent selection in cases where the browser already started selecting.
-              if (e.shiftKey) e.preventDefault();
-              onDomainClick(entry, e.shiftKey);
-            }}
-            onMouseEnter={() => onDomainHover(entry)}
-            onFocus={() => onDomainHover(entry)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onDomainClick(entry, e.shiftKey);
-              }
-            }}
-            data-tooltip-id="domain-tooltip-shared"
-            data-tooltip-content={tooltipHtml}
-            data-domain={domain}
-            data-node-id={entry.nodeId}
-            data-is-blocked={isBlocked ? "true" : "false"}
-            data-client-ip={entry.clientIpAddress ?? ""}
-            data-client-hostname={entry.clientName ?? ""}
-          >
-            {domain}
-          </span>
-        );
-      },
-    },
-    {
-      id: "answer",
-      label: "Answer",
-      className: "logs-page__col--answer",
-      cellClassName: "logs-page__cell--answer",
-      optionalKey: "answer",
-      render: (entry) => entry.answer ?? "—",
-      getTitle: (entry) => entry.answer ?? undefined,
-    },
-  ];
-};
-
 /**
  * Swipeable Card Component for mobile gestures
  * Swipe-Left: Toggle Block/Allow
@@ -1483,30 +987,44 @@ function SwipeableCard({
 /**
  * Render a card-based view optimized for mobile
  */
-const renderCardsView = (
-  entries: TechnitiumCombinedQueryLogEntry[],
-  selectedDomains: Set<string>,
-  domainToGroupMap: Map<string, number>,
-  domainGroupDetailsMap: Map<string, DomainGroupDetails>,
-  onToggleDomain: (domain: string) => void,
+const LogsCardsView = ({
+  entries,
+  selectedDomains,
+  domainToGroupMap,
+  domainGroupDetailsMap,
+  onToggleDomain,
+  onStatusClick,
+  onClientClick,
+  onDomainClick,
+  loadingState,
+  isFilteringActive,
+  deduplicateDomains,
+  columnVisibility,
+  onSwipeStart,
+}: {
+  entries: TechnitiumCombinedQueryLogEntry[];
+  selectedDomains: Set<string>;
+  domainToGroupMap: Map<string, number>;
+  domainGroupDetailsMap: Map<string, DomainGroupDetails>;
+  onToggleDomain: (domain: string) => void;
   onStatusClick: (
     entry: TechnitiumCombinedQueryLogEntry,
     forceToggle?: boolean,
-  ) => void,
+  ) => void;
   onClientClick: (
     entry: TechnitiumCombinedQueryLogEntry,
     shiftKey: boolean,
-  ) => void,
+  ) => void;
   onDomainClick: (
     entry: TechnitiumCombinedQueryLogEntry,
     shiftKey: boolean,
-  ) => void,
-  loadingState: "idle" | "loading" | "refreshing",
-  isFilteringActive: boolean,
-  deduplicateDomains: boolean,
-  columnVisibility: ColumnVisibility,
-  onSwipeStart?: () => void,
-) => {
+  ) => void;
+  loadingState: "idle" | "loading" | "refreshing";
+  isFilteringActive: boolean;
+  deduplicateDomains: boolean;
+  columnVisibility: ColumnVisibility;
+  onSwipeStart?: () => void;
+}) => {
   if (loadingState === "loading") {
     return <SkeletonLogEntries entries={DEFAULT_ENTRIES_PER_PAGE} />;
   }
@@ -2011,7 +1529,7 @@ export function LogsPage() {
   const [smtpStatus, setSmtpStatus] = useState<LogAlertsSmtpStatus | null>(
     null,
   );
-  const [smtpStatusLoading, setSmtpStatusLoading] = useState(false);
+  const [smtpStatusLoading, setSmtpStatusLoading] = useState(true);
   const [smtpStatusError, setSmtpStatusError] = useState<string | null>(null);
   const [smtpTestSending, setSmtpTestSending] = useState(false);
   const [smtpTestRecipient, setSmtpTestRecipient] = useState("");
@@ -2026,14 +1544,14 @@ export function LogsPage() {
   const [logAlertRulesStorageStatus, setLogAlertRulesStorageStatus] =
     useState<LogAlertRulesStorageStatus | null>(null);
   const [logAlertRules, setLogAlertRules] = useState<LogAlertRule[]>([]);
-  const [logAlertRulesLoading, setLogAlertRulesLoading] = useState(false);
+  const [logAlertRulesLoading, setLogAlertRulesLoading] = useState(true);
   const [logAlertRulesError, setLogAlertRulesError] = useState<string | null>(
     null,
   );
   const [logAlertEvaluatorStatus, setLogAlertEvaluatorStatus] =
     useState<LogAlertEvaluatorStatus | null>(null);
   const [logAlertEvaluatorLoading, setLogAlertEvaluatorLoading] =
-    useState(false);
+    useState(true);
   const [logAlertEvaluatorRunning, setLogAlertEvaluatorRunning] =
     useState(false);
   const [logAlertEvaluatorToggling, setLogAlertEvaluatorToggling] =
@@ -2065,7 +1583,6 @@ export function LogsPage() {
   );
   const logAlertDefaultsAppliedRef = useRef(false);
   const [activeTab, setActiveTab] = useState<"logs" | "alerts">("logs");
-  const [availableAbGroups, setAvailableAbGroups] = useState<string[]>([]);
   const [knownClients, setKnownClients] = useState<
     { groupId: string; ip: string; hostname?: string }[]
   >([]);
@@ -2162,8 +1679,36 @@ export function LogsPage() {
   ]);
 
   useEffect(() => {
-    void loadSmtpStatus();
-  }, [loadSmtpStatus]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await apiFetchStatus("/nodes/log-alerts/smtp/status");
+        if (!response.ok) {
+          const message = await readApiErrorMessage(
+            response,
+            `Failed to load SMTP status (${response.status}).`,
+          );
+          throw new Error(message);
+        }
+        const payload = (await response.json()) as LogAlertsSmtpStatus;
+        if (!cancelled) {
+          setSmtpStatus(payload);
+          setSmtpStatusError(null);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        const message =
+          error instanceof Error ? error.message : "Failed to load SMTP status.";
+        setSmtpStatusError(message);
+        pushToast({ message, tone: "info", timeout: 5000 });
+      } finally {
+        if (!cancelled) setSmtpStatusLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pushToast]);
 
   const parseEmailRecipients = useCallback((raw: string): string[] => {
     return raw
@@ -2517,11 +2062,27 @@ export function LogsPage() {
   }, [pushToast]);
 
   useEffect(() => {
-    void loadLogAlertRulesSection();
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      await loadLogAlertRulesSection();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [loadLogAlertRulesSection]);
 
   useEffect(() => {
-    void loadLogAlertEvaluatorStatus();
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      await loadLogAlertEvaluatorStatus();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [loadLogAlertEvaluatorStatus]);
 
   const resetLogAlertRuleDraft = useCallback(() => {
@@ -2900,9 +2461,9 @@ export function LogsPage() {
     string | null
   >(null);
 
-  useEffect(() => {
+  useAdjustOnChange(activeDomainTooltipKey, () => {
     setExpandedDomainTooltipKey(null);
-  }, [activeDomainTooltipKey]);
+  });
 
   const domainBlockSourceHoverTimerRef = useRef<number | null>(null);
   const domainBlockSourceAbortRef = useRef<AbortController | null>(null);
@@ -3693,11 +3254,11 @@ export function LogsPage() {
     TechnitiumNodeQueryLogEnvelope | undefined
   >();
 
-  useEffect(() => {
+  useAdjustOnChange(mode, () => {
     if (mode !== "combined") {
       setCombinedNodeSnapshots([]);
     }
-  }, [mode]);
+  });
   const [refreshSeconds, setRefreshSeconds] = useState<number>(
     TAIL_MODE_DEFAULT_REFRESH,
   );
@@ -3887,48 +3448,57 @@ export function LogsPage() {
   const [qtypeFilter, setQtypeFilter] = useState<string>("all");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
+  const [filterNowMs, setFilterNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setFilterNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // If an End Date/Time is set, results are no longer "current".
   // Auto-pause live refresh while an end date is active, and restore when cleared.
-  const endDateAutoPauseActiveRef = useRef<boolean>(false);
-  const endDateAutoResumeSecondsRef = useRef<number | null>(null);
+  const [endDateAutoPauseActive, setEndDateAutoPauseActive] = useState(false);
+  const [endDateAutoResumeSeconds, setEndDateAutoResumeSeconds] = useState<
+    number | null
+  >(null);
 
-  useEffect(() => {
+  useAdjustOnChange(`${endDate}:${refreshSeconds}:${Boolean(logsTableContextMenu)}`, () => {
     const hasEndDate = endDate.trim().length > 0;
     const isLive = refreshSeconds > 0;
 
     if (hasEndDate) {
       if (isLive) {
-        endDateAutoPauseActiveRef.current = true;
-        endDateAutoResumeSecondsRef.current = refreshSeconds;
+        setEndDateAutoPauseActive(true);
+        setEndDateAutoResumeSeconds(refreshSeconds);
         setIsAutoRefresh(false);
         setRefreshSeconds(0);
       }
-
       return;
     }
 
-    if (!endDateAutoPauseActiveRef.current) {
+    if (!endDateAutoPauseActive) {
       return;
     }
 
     // Don't resume while the logs context menu is open; it owns pause/resume.
-    if (logsTableContextMenuOpenRef.current) {
+    if (logsTableContextMenu) {
       return;
     }
 
-    const resumeSeconds = endDateAutoResumeSecondsRef.current;
-    endDateAutoPauseActiveRef.current = false;
-    endDateAutoResumeSecondsRef.current = null;
+    const resumeSeconds = endDateAutoResumeSeconds;
+    setEndDateAutoPauseActive(false);
+    setEndDateAutoResumeSeconds(null);
 
     if (refreshSeconds === 0 && typeof resumeSeconds === "number") {
       setRefreshSeconds(resumeSeconds);
     }
-  }, [endDate, refreshSeconds, setIsAutoRefresh, setRefreshSeconds]);
+  });
 
   // Date presets and End Date/Time are inherently non-live views.
   // If an end date is set, force paginated mode (tail mode is always "now").
-  useEffect(() => {
+  useAdjustOnChange(`${displayMode}:${endDate}`, () => {
     const hasEndDate = endDate.trim().length > 0;
     if (!hasEndDate) {
       return;
@@ -3942,7 +3512,7 @@ export function LogsPage() {
     setTailBuffer([]);
     setTailNewestTimestamp(null);
     setTailPaused(false);
-  }, [displayMode, endDate]);
+  });
   const [filterTipDismissed, setFilterTipDismissed] = useState<boolean>(
     loadFilterTipDismissed,
   );
@@ -4521,28 +4091,493 @@ export function LogsPage() {
     mode,
   ]);
 
-  const baseColumns = useMemo(
-    () =>
-      buildTableColumns(
-        handleStatusClick,
-        handleClientClick,
-        handleDomainClick,
-        scheduleDomainBlockSourceLookup,
-        selectedDomains,
-        toggleDomainSelection,
-        domainToGroupMap,
-        domainGroupDetailsMap,
-      ),
-    [
-      handleStatusClick,
-      handleClientClick,
-      handleDomainClick,
-      scheduleDomainBlockSourceLookup,
-      selectedDomains,
-      toggleDomainSelection,
-      domainToGroupMap,
-      domainGroupDetailsMap,
-    ],
+    const buildTableColumns = (
+      selectedDomains: Set<string>,
+      domainToGroupMap: Map<string, number>,
+      domainGroupDetailsMap: Map<string, DomainGroupDetails>,
+    ): ColumnDefinition[] => {
+    return [
+      {
+        id: "group-badge",
+        label: "",
+        className: "logs-page__col--group-badge",
+        cellClassName: "logs-page__cell--group-badge",
+        render: (entry) => {
+          const domain = entry.qname ?? "";
+          const groupNumber = domainToGroupMap.get(domain);
+          const groupDetails = domainGroupDetailsMap.get(domain);
+
+          if (groupNumber === undefined || !groupDetails) {
+            return null;
+          }
+
+          // Build tooltip content
+          const tooltipLines: string[] = [];
+          tooltipLines.push(`Group ${groupNumber}: ${groupDetails.groupName}`);
+          tooltipLines.push("━━━━━━━━━━━━━━━━");
+
+          if (groupDetails.blockedExact) {
+            tooltipLines.push("✓ Blocked (Exact Match)");
+            tooltipLines.push(`  • ${domain}`);
+          } else if (groupDetails.blockedRegexMatches.length > 0) {
+            tooltipLines.push("✓ Blocked (Regex Match)");
+            groupDetails.blockedRegexMatches.forEach((pattern) => {
+              tooltipLines.push(`  • Pattern: ${pattern}`);
+            });
+          }
+
+          if (groupDetails.allowedExact) {
+            tooltipLines.push("✓ Allowed (Exact Match)");
+            tooltipLines.push(`  • ${domain}`);
+          } else if (groupDetails.allowedRegexMatches.length > 0) {
+            tooltipLines.push("✓ Allowed (Regex Match)");
+            groupDetails.allowedRegexMatches.forEach((pattern) => {
+              tooltipLines.push(`  • Pattern: ${pattern}`);
+            });
+          }
+
+          const tooltipText = tooltipLines.join("\n");
+
+          return (
+            <div
+              className={`logs-page__group-badge logs-page__group-badge--${groupNumber}`}
+              title={tooltipText}
+            >
+              {groupNumber}
+            </div>
+          );
+        },
+      } as ColumnDefinition,
+      {
+        id: "select",
+        label: "", // Will be handled separately with select-all checkbox
+        className: "logs-page__col--select",
+        cellClassName: "logs-page__cell--select",
+        render: (entry) => {
+          const domain = entry.qname;
+          if (!domain) {
+            return null;
+          }
+          return (
+            <input
+              type="checkbox"
+              checked={selectedDomains.has(domain)}
+              onChange={() => toggleDomainSelection(domain)}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Select ${domain}`}
+            />
+          );
+        },
+      } as ColumnDefinition,
+      {
+        id: "timestamp",
+        label: "Timestamp",
+        className: "logs-page__col--timestamp",
+        cellClassName: "logs-page__cell--timestamp",
+        render: (entry) => new Date(entry.timestamp).toLocaleString(),
+      },
+      {
+        id: "node",
+        label: "Node",
+        className: "logs-page__col--node",
+        render: (entry) => entry.nodeId,
+      },
+      {
+        id: "client",
+        label: "Client",
+        className: "logs-page__col--client",
+        cellClassName: "logs-page__cell--clickable",
+        render: (entry) => {
+          const hasHostname =
+            entry.clientName && entry.clientName.trim().length > 0;
+          const hasIp =
+            entry.clientIpAddress && entry.clientIpAddress.trim().length > 0;
+
+          if (!hasHostname && !hasIp) {
+            return "—";
+          }
+
+          return (
+            <div
+              className="logs-page__client-info"
+              data-copy-ip={hasIp ? entry.clientIpAddress : undefined}
+              data-copy-hostname={hasHostname ? entry.clientName : undefined}
+              onMouseDown={(e) => {
+                // Prevent the browser from initiating text selection on Shift+Click.
+                // (Shift is also used as a modifier for filter composition.)
+                if (e.shiftKey) e.preventDefault();
+              }}
+              onClick={(e) => {
+                // Also prevent selection in cases where the browser already started selecting.
+                if (e.shiftKey) e.preventDefault();
+                handleClientClick(entry, e.shiftKey);
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleClientClick(entry, e.shiftKey);
+                }
+              }}
+            >
+              {hasHostname && hasIp ? (
+                <>
+                  <div className="logs-page__client-hostname">
+                    {entry.clientName}
+                  </div>
+                  <div className="logs-page__client-ip">
+                    {entry.clientIpAddress}
+                  </div>
+                </>
+              ) : hasHostname ? (
+                <div className="logs-page__client-hostname">
+                  {entry.clientName}
+                </div>
+              ) : (
+                <div className="logs-page__client-ip">
+                  {entry.clientIpAddress}
+                </div>
+              )}
+            </div>
+          );
+        },
+        getTitle: (entry) => {
+          const parts: string[] = [];
+          if (entry.clientName) parts.push(entry.clientName);
+          if (entry.clientIpAddress) parts.push(entry.clientIpAddress);
+          const tooltip = parts.length > 0 ? parts.join(" - ") : undefined;
+          return tooltip ? `${tooltip} (click to filter)` : "Click to filter";
+        },
+      },
+      {
+        id: "response",
+        label: "Response",
+        className: "logs-page__col--response",
+        cellClassName: "logs-page__cell--response",
+        render: (entry) => {
+          const label = entry.responseType ?? "—";
+
+          if (!entry.responseType) {
+            return label;
+          }
+
+          const { icon, className } = classifyResponseType(entry.responseType);
+
+          return (
+            <span
+              className={`logs-page__response-badge ${className}`}
+              data-copy-value={label}
+            >
+              <span className="logs-page__response-badge-icon" aria-hidden="true">
+                {icon}
+              </span>
+              <span>{label}</span>
+            </span>
+          );
+        },
+        getTitle: (entry) => entry.responseType ?? undefined,
+      },
+      {
+        id: "responseTime",
+        label: "Response time",
+        className: "logs-page__col--response-time",
+        optionalKey: "responseTime",
+        render: (entry) => {
+          const formattedTime = formatResponseRtt(entry.responseRtt);
+          const tooltip = getResponseTimeTooltip(entry);
+          const copyValue = formattedTime === "—" ? undefined : formattedTime;
+
+          if (tooltip) {
+            return (
+              <span
+                data-tooltip-id="response-time-tooltip"
+                data-tooltip-content={tooltip}
+                data-copy-value={copyValue}
+              >
+                {formattedTime}
+              </span>
+            );
+          }
+
+          return <span data-copy-value={copyValue}>{formattedTime}</span>;
+        },
+      },
+      {
+        id: "status",
+        label: "Status",
+        className: "logs-page__col--status",
+        cellClassName: "logs-page__cell--status",
+        render: (entry) => {
+          const blocked = isEntryBlocked(entry);
+          const statusClass = blocked
+            ? "logs-page__status-button--blocked"
+            : "logs-page__status-button--allowed";
+          const label = blocked ? "Blocked" : "Allowed";
+          const hoverLabel = blocked ? "Allow?" : "Block?";
+
+          return (
+            <button
+              type="button"
+              className={`badge logs-page__status-button ${statusClass}`}
+              data-copy-value={label}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleStatusClick(entry);
+              }}
+            >
+              <span className="logs-page__status-label logs-page__status-label--default">
+                {label}
+              </span>
+              <span className="logs-page__status-label logs-page__status-label--hover">
+                {hoverLabel}
+              </span>
+            </button>
+          );
+        },
+      },
+      {
+        id: "protocol",
+        label: "Protocol",
+        className: "logs-page__col--protocol",
+        optionalKey: "protocol",
+        render: (entry) => entry.protocol ?? "—",
+      },
+      {
+        id: "rcode",
+        label: "RCode",
+        className: "logs-page__col--rcode",
+        render: (entry) => entry.rcode ?? "—",
+      },
+      {
+        id: "qtype",
+        label: "QType",
+        className: "logs-page__col--qtype",
+        render: (entry) => entry.qtype ?? "—",
+      },
+      {
+        id: "qclass",
+        label: "QClass",
+        className: "logs-page__col--qclass",
+        optionalKey: "qclass",
+        render: (entry) => entry.qclass ?? "—",
+      },
+      {
+        id: "domain",
+        label: "Domain",
+        className: "logs-page__col--domain",
+        cellClassName: "logs-page__cell--domain logs-page__cell--clickable",
+        render: (entry) => {
+          const domain = entry.qname ?? "—";
+          if (domain === "—") {
+            return domain;
+          }
+
+          /**
+           * SECURITY NOTE (XSS):
+           * This column builds a small HTML snippet for the tooltip and later renders it via
+           * `dangerouslySetInnerHTML` (see the shared tooltip render() below).
+           *
+           * Query logs (domains/answers/etc.) can be influenced by network clients, so treat
+           * these values as untrusted input.
+           *
+           * Mitigation:
+           * - Every dynamic/untrusted value interpolated into the tooltip HTML MUST be escaped
+           *   using `escapeTooltipHtml()`.
+           * - Only static markup (our own <div>/<strong> structure and a few CSS classes) is
+           *   allowed to remain unescaped.
+           *
+           * If you add new fields to this tooltip, do not interpolate raw values.
+           */
+          const escapeTooltipHtml = (value: string): string => {
+            return value
+              .replace(/&/g, "&amp;")
+              .replace(/</g, "&lt;")
+              .replace(/>/g, "&gt;")
+              .replace(/"/g, "&quot;")
+              .replace(/'/g, "&#39;");
+          };
+
+          const isBlocked = isEntryBlocked(entry);
+
+          // Build comprehensive tooltip with entry and block/allow information
+          const groupDetails = domainGroupDetailsMap.get(domain);
+
+          // Build HTML string for tooltip content.
+          // IMPORTANT: Any dynamic values must be escaped via `escapeTooltipHtml()`.
+          // let tooltipHtml = `<div style="font-family: 'Menlo, Monaco, Consolas, monospace'; line-height: 1.5;">`;
+          let tooltipHtml = `<div><strong>Domain:</strong> ${escapeTooltipHtml(domain)}</div>`;
+          tooltipHtml += `<div><strong>Type:</strong> ${escapeTooltipHtml(entry.qtype ?? "Unknown")}</div>`;
+
+          if (entry.responseType) {
+            const iconChar =
+              entry.responseType === "Blocked"
+                ? "🚫"
+                : entry.responseType === "Allowed"
+                  ? "✅"
+                  : "📄";
+            tooltipHtml += `<div style="margin-top: 8px;"><strong>Status:</strong> ${iconChar} ${escapeTooltipHtml(entry.responseType)}</div>`;
+          }
+
+          if (groupDetails) {
+            tooltipHtml += `<div style="margin-top: 8px;"><div><strong>Group:</strong> ${escapeTooltipHtml(groupDetails.groupName)}</div>`;
+            if (groupDetails.blockedExact) {
+              tooltipHtml += `<div class="tooltip-blocked" style="margin-left: 12px;">→ Blocked (Exact Match)</div>`;
+            }
+            if (groupDetails.blockedRegexMatches.length > 0) {
+              tooltipHtml += `<div style="margin-left: 12px;"><div class="tooltip-blocked">→ Blocked by Regex:</div>`;
+              groupDetails.blockedRegexMatches.forEach((pattern) => {
+                tooltipHtml += `<div style="margin-left: 24px; font-size: 12px;">${escapeTooltipHtml(pattern)}</div>`;
+              });
+              tooltipHtml += `</div>`;
+            }
+            if (groupDetails.allowedExact) {
+              tooltipHtml += `<div class="tooltip-allowed" style="margin-left: 12px;">→ Allowed (Exact Match)</div>`;
+            }
+            if (groupDetails.allowedRegexMatches.length > 0) {
+              tooltipHtml += `<div style="margin-left: 12px;"><div class="tooltip-allowed">→ Allowed by Regex:</div>`;
+              groupDetails.allowedRegexMatches.forEach((pattern) => {
+                tooltipHtml += `<div style="margin-left: 24px; font-size: 12px;">${escapeTooltipHtml(pattern)}</div>`;
+              });
+              tooltipHtml += `</div>`;
+            }
+            tooltipHtml += `</div>`;
+          }
+
+          if (entry.answer) {
+            const answers = entry.answer.split(",").map((a) => a.trim());
+            tooltipHtml += `<div style="margin-top: 8px;"><div><strong>Answer:</strong></div>`;
+
+            if (answers.length > 1) {
+              // Helper to check if a record type can chain to other records
+              const isChainableRecord = (answer: string): boolean => {
+                const upper = answer.toUpperCase();
+                return (
+                  upper.startsWith("CNAME ") ||
+                  upper.startsWith("DNAME ") ||
+                  upper.startsWith("SRV ") ||
+                  upper.startsWith("MX ")
+                );
+              };
+
+              const hasChainableRecord = answers.some((a) =>
+                isChainableRecord(a),
+              );
+
+              // Pre-calculate indent levels for each record
+              const recordLevels: number[] = [];
+              let currentIndentLevel = 0;
+              let lastWasChainable = false;
+              let hasSeenFirstNonChainable = false;
+
+              answers.forEach((answer, index) => {
+                const isChainable = isChainableRecord(answer);
+
+                if (index > 0) {
+                  if (lastWasChainable && isChainable) {
+                    currentIndentLevel++;
+                  } else if (
+                    lastWasChainable &&
+                    !isChainable &&
+                    !hasSeenFirstNonChainable
+                  ) {
+                    currentIndentLevel++;
+                    hasSeenFirstNonChainable = true;
+                  }
+                }
+
+                recordLevels.push(currentIndentLevel);
+                lastWasChainable = isChainable;
+              });
+
+              // Now render with proper branch characters
+              answers.forEach((answer, index) => {
+                const level = recordLevels[index];
+
+                // Build the tree branch with box-drawing characters
+                let branch = "";
+                if (hasChainableRecord && index > 0) {
+                  // Check if there are more records at the same level after this one
+                  let hasMoreAtSameLevel = false;
+                  for (let i = index + 1; i < answers.length; i++) {
+                    if (recordLevels[i] === level) {
+                      hasMoreAtSameLevel = true;
+                      break;
+                    } else if (recordLevels[i] < level) {
+                      // We've gone back to a shallower level, no more peers
+                      break;
+                    }
+                  }
+
+                  // Use ├ if there are more at same level, └ if this is the last at this level
+                  branch = hasMoreAtSameLevel ? "├─→ " : "└─→ ";
+                }
+
+                const indent = "&nbsp;&nbsp;&nbsp;&nbsp;".repeat(level);
+                tooltipHtml += `<div style="margin-left: 12px; font-size: 12px;">${indent}${branch}${escapeTooltipHtml(answer)}</div>`;
+              });
+            } else {
+              // Single answer
+              tooltipHtml += `<div style="margin-left: 12px; font-size: 12px;">${escapeTooltipHtml(answers[0])}</div>`;
+            }
+
+            tooltipHtml += `</div>`;
+          }
+
+          tooltipHtml += `<div style="margin-top: 12px; font-size: 12px; opacity: 0.8;">💡 Click to filter logs by this domain</div>`;
+          tooltipHtml += `</div>`;
+
+          return (
+            <span
+              onMouseDown={(e) => {
+                // Prevent the browser from initiating text selection on Shift+Click.
+                // (Shift is also used as a modifier for filter composition.)
+                if (e.shiftKey) e.preventDefault();
+              }}
+              onClick={(e) => {
+                // Also prevent selection in cases where the browser already started selecting.
+                if (e.shiftKey) e.preventDefault();
+                handleDomainClick(entry, e.shiftKey);
+              }}
+              onMouseEnter={() => scheduleDomainBlockSourceLookup(entry)}
+              onFocus={() => scheduleDomainBlockSourceLookup(entry)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleDomainClick(entry, e.shiftKey);
+                }
+              }}
+              data-tooltip-id="domain-tooltip-shared"
+              data-tooltip-content={tooltipHtml}
+              data-domain={domain}
+              data-node-id={entry.nodeId}
+              data-is-blocked={isBlocked ? "true" : "false"}
+              data-client-ip={entry.clientIpAddress ?? ""}
+              data-client-hostname={entry.clientName ?? ""}
+            >
+              {domain}
+            </span>
+          );
+        },
+      },
+      {
+        id: "answer",
+        label: "Answer",
+        className: "logs-page__col--answer",
+        cellClassName: "logs-page__cell--answer",
+        optionalKey: "answer",
+        render: (entry) => entry.answer ?? "—",
+        getTitle: (entry) => entry.answer ?? undefined,
+      },
+    ];
+  };
+
+  const baseColumns = buildTableColumns(
+    selectedDomains,
+    domainToGroupMap,
+    domainGroupDetailsMap,
   );
 
   const nodeMap = useMemo(
@@ -5557,22 +5592,30 @@ export function LogsPage() {
     applyTailModeAdminActionPatch,
   ]);
 
-  useEffect(() => {
-    if (
-      mode === "node" &&
-      selectedNodeId &&
-      !nodeMap.has(selectedNodeId) &&
-      nodes.length > 0
-    ) {
-      setSelectedNodeId(nodes[0]?.id ?? "");
+  useAdjustOnChange(
+    `${mode}:${selectedNodeId}:${nodes.map((node) => node.id).join(",")}`,
+    () => {
+      if (
+        mode === "node" &&
+        selectedNodeId &&
+        !nodeMap.has(selectedNodeId) &&
+        nodes.length > 0
+      ) {
+        setSelectedNodeId(nodes[0]?.id ?? "");
+      }
+    },
+  );
+
+  useAdjustOnChange(refreshSeconds, () => {
+    if (refreshSeconds <= 0) {
+      setIsAutoRefresh(false);
     }
-  }, [mode, nodeMap, nodes, selectedNodeId]);
+  });
 
   useEffect(() => {
     // Tail-mode pause should stop network fetching entirely.
     // Single source of truth: refreshSeconds <= 0 is paused.
     if (refreshSeconds <= 0) {
-      setIsAutoRefresh(false);
       return;
     }
 
@@ -5639,23 +5682,18 @@ export function LogsPage() {
     };
   }, [pushToast, refreshSeconds]);
 
-  useEffect(() => {
+  useAdjustOnChange(`${mode}:${selectedNodeId}`, () => {
     setIsAutoRefresh(false);
     setPageNumber(1);
-  }, [mode, selectedNodeId]);
+  });
 
   // Reset to page 1 when any filter changes
-  useEffect(() => {
-    setPageNumber(1);
-  }, [
-    queryDomainFilter,
-    queryClientFilter,
-    statusFilter,
-    responseFilter,
-    qtypeFilter,
-    startDate,
-    endDate,
-  ]);
+  useAdjustOnChange(
+    `${queryDomainFilter}:${queryClientFilter}:${statusFilter}:${responseFilter}:${qtypeFilter}:${startDate}:${endDate}`,
+    () => {
+      setPageNumber(1);
+    },
+  );
 
   // Helper to merge new entries into tail buffer
   const mergeTailEntries = useCallback(
@@ -6505,14 +6543,11 @@ export function LogsPage() {
     return () => window.cancelAnimationFrame(id);
   }, [pageJumpOpen]);
 
-  useEffect(() => {
+  const availableAbGroups = useMemo(() => {
     if (!isAdvancedBlockingActive) {
-      setAvailableAbGroups([]);
-      return;
+      return [];
     }
-    // Trigger a load if advancedBlocking hasn't been fetched yet.
-    void ensureAdvancedBlockingLoaded();
-    const names = [
+    return [
       ...new Set(
         (advancedBlocking?.nodes ?? [])
           .flatMap((n) => n.config?.groups ?? [])
@@ -6520,8 +6555,15 @@ export function LogsPage() {
           .filter(Boolean),
       ),
     ].sort();
-    setAvailableAbGroups(names);
-  }, [isAdvancedBlockingActive, advancedBlocking, ensureAdvancedBlockingLoaded]);
+  }, [advancedBlocking, isAdvancedBlockingActive]);
+
+  useEffect(() => {
+    if (!isAdvancedBlockingActive) {
+      return;
+    }
+    // Trigger a load if advancedBlocking hasn't been fetched yet.
+    void ensureAdvancedBlockingLoaded();
+  }, [isAdvancedBlockingActive, ensureAdvancedBlockingLoaded]);
 
   useEffect(() => {
     if (activeTab !== "alerts") return;
@@ -7902,10 +7944,10 @@ export function LogsPage() {
                   value={startDate}
                   min={formatDateForInput(
                     new Date(
-                      Date.now() - queryLogRetentionHours * 60 * 60 * 1000,
+                      filterNowMs - queryLogRetentionHours * 60 * 60 * 1000,
                     ),
                   )}
-                  max={endDate || formatDateForInput(new Date())}
+                  max={endDate || formatDateForInput(new Date(filterNowMs))}
                   onChange={(event) =>
                     clampDateRange(event.target.value, endDate)
                   }
@@ -7923,11 +7965,11 @@ export function LogsPage() {
                     startDate ||
                     formatDateForInput(
                       new Date(
-                        Date.now() - queryLogRetentionHours * 60 * 60 * 1000,
+                        filterNowMs - queryLogRetentionHours * 60 * 60 * 1000,
                       ),
                     )
                   }
-                  max={formatDateForInput(new Date())}
+                  max={formatDateForInput(new Date(filterNowMs))}
                   onChange={(event) =>
                     clampDateRange(startDate, event.target.value)
                   }
@@ -8835,25 +8877,25 @@ export function LogsPage() {
               <div
                 className={`logs-page__cards-wrapper ${loadingState === "refreshing" ? "refreshing" : ""}`}
               >
-                {renderCardsView(
-                  filteredEntries,
-                  selectedDomains,
-                  domainToGroupMap,
-                  domainGroupDetailsMap,
-                  toggleDomainSelection,
-                  handleStatusClick,
-                  handleClientClick,
-                  handleDomainClick,
-                  loadingState === "error" ? "idle" : loadingState,
-                  isFilteringActive,
-                  deduplicateDomains,
-                  columnVisibility,
-                  () => {
+                <LogsCardsView
+                  entries={filteredEntries}
+                  selectedDomains={selectedDomains}
+                  domainToGroupMap={domainToGroupMap}
+                  domainGroupDetailsMap={domainGroupDetailsMap}
+                  onToggleDomain={toggleDomainSelection}
+                  onStatusClick={handleStatusClick}
+                  onClientClick={handleClientClick}
+                  onDomainClick={handleDomainClick}
+                  loadingState={loadingState === "error" ? "idle" : loadingState}
+                  isFilteringActive={isFilteringActive}
+                  deduplicateDomains={deduplicateDomains}
+                  columnVisibility={columnVisibility}
+                  onSwipeStart={() => {
                     // Pause auto-refresh when user starts swiping on a card
                     setIsAutoRefresh(false);
                     setRefreshSeconds(0);
-                  },
-                )}
+                  }}
+                />
               </div>
             ) : (
               // Table view (desktop or compact-table mode on mobile)

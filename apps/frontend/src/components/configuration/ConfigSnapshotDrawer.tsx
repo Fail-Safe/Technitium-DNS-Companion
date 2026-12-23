@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useToast } from "../../context/useToast";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import type {
     ConfigSnapshot,
     ConfigSnapshotMetadata,
@@ -364,14 +365,41 @@ export const ConfigSnapshotDrawer: React.FC<ConfigSnapshotDrawerProps> = ({
     [pushToast],
   );
 
-  useEffect(() => {
+  useAdjustOnChange(`${isOpen}:${nodeId ?? ""}:${method}`, () => {
     if (isOpen && nodeId) {
-      refresh();
+      setLoading(true);
+      setError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, nodeId, method]);
+  });
 
   useEffect(() => {
+    if (!isOpen || !nodeId) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await listSnapshots(nodeId, method);
+        if (cancelled) return;
+        setSnapshots(data);
+        setRefreshedAt(new Date().toISOString());
+      } catch (err) {
+        if (cancelled) return;
+        const message = err instanceof Error ? err.message : "Failed to load.";
+        setError(message);
+        pushToast({ message, tone: "error", timeout: 6000 });
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, nodeId, method, listSnapshots, pushToast]);
+
+  useAdjustOnChange(`${nodeId ?? ""}:${method}`, () => {
     setViewSnapshotId(null);
     setViewError(null);
     setViewLoading(false);
@@ -380,11 +408,11 @@ export const ConfigSnapshotDrawer: React.FC<ConfigSnapshotDrawerProps> = ({
     setNoteDraft("");
     setExpandedNoteIds(new Set());
     setExpandedViewNote(false);
-  }, [nodeId, method]);
+  });
 
-  useEffect(() => {
+  useAdjustOnChange(viewSnapshotId, () => {
     setExpandedViewNote(false);
-  }, [viewSnapshotId]);
+  });
 
   const handleCreateSnapshot = async () => {
     if (!nodeId) return;

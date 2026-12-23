@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { useAdjustOnChange } from '../../hooks/useAdjustOnChange';
 import type { CSSProperties } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -119,11 +120,11 @@ const TreeNodeComponent: React.FC<TreeNodeProps> = ({
     }, [node, searchTerm]);
 
     // Auto-expand if search matches this path
-    React.useEffect(() => {
+    useAdjustOnChange(`${searchTerm}:${matchesSearch}`, () => {
         if (searchTerm && matchesSearch && !isExpanded) {
             setIsExpanded(true);
         }
-    }, [searchTerm, matchesSearch, isExpanded]);
+    });
 
     if (!matchesSearch) return null;
 

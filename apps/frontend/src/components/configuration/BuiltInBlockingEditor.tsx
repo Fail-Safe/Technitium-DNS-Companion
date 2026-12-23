@@ -31,6 +31,7 @@ import type {
 import { validateDomain } from "../../utils/domainValidation";
 import "./BuiltInBlockingEditor.css";
 import DomainTreeView, { type DomainTreeNode } from "./DomainTreeView";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import { AppInput, AppTextarea } from "../common/AppInput";
 
 /** Link to the Technitium DNS developer's explanation about blocking conflicts */
@@ -513,36 +514,94 @@ export function BuiltInBlockingEditor({
 
   // Load BOTH tabs' domain counts on initial mount or node change
   // This ensures tab counts are accurate even before switching tabs
-  useEffect(() => {
+  useAdjustOnChange(selectedNodeId, () => {
     if (selectedNodeId) {
-      void loadDomains(true); // Force load both tabs
+      setLoadingDomains(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNodeId]);
+  });
+
+  useEffect(() => {
+    if (!selectedNodeId) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const params = {
+          pageNumber: 0,
+          entriesPerPage: 10000,
+        };
+        const [allowed, blocked] = await Promise.all([
+          listAllowedDomains(selectedNodeId, params),
+          listBlockedDomains(selectedNodeId, params),
+        ]);
+        if (cancelled) return;
+        const allowedDomains = new Set(allowed.domains.map((d) => d.domain));
+        const blockedDomains = new Set(blocked.domains.map((d) => d.domain));
+        setBaselineAllowedDomains(allowedDomains);
+        setDraftAllowedDomains(new Set(allowedDomains));
+        setBaselineBlockedDomains(blockedDomains);
+        setDraftBlockedDomains(new Set(blockedDomains));
+      } catch (error) {
+        if (cancelled) return;
+        pushToast({
+          message: `Failed to load domains: ${(error as Error).message}`,
+          tone: "error",
+        });
+      } finally {
+        if (!cancelled) setLoadingDomains(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedNodeId, listAllowedDomains, listBlockedDomains, pushToast]);
 
   // Load data when tab changes (NOT on search or pagination - those are client-side)
-  useEffect(() => {
-    if (activeTab === "settings") {
-      loadSettings();
-    }
-    // Domain tabs don't need to reload - data was loaded on mount
-    // Reset pagination when changing tabs
+  useAdjustOnChange(activeTab, () => {
     setCurrentPage(0);
     setSearchQuery("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+    if (activeTab === "settings") {
+      setLoadingSettings(true);
+    }
+  });
+
+  useEffect(() => {
+    if (activeTab !== "settings" || !selectedNodeId) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await getBlockingSettings(selectedNodeId);
+        if (cancelled) return;
+        setSettings(data);
+        setDraftSettings(data);
+        setCustomAddressText((data.customBlockingAddresses ?? []).join("\n"));
+      } catch (error) {
+        if (cancelled) return;
+        pushToast({
+          message: `Failed to load settings: ${(error as Error).message}`,
+          tone: "error",
+        });
+      } finally {
+        if (!cancelled) setLoadingSettings(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedNodeId, getBlockingSettings, pushToast]);
 
   // Reset pagination when search changes (client-side filtering)
-  useEffect(() => {
+  useAdjustOnChange(searchQuery, () => {
     setCurrentPage(0);
-  }, [searchQuery]);
-
-  // Clear validation error when the search box changes; validation happens on add
-  useEffect(() => {
     if (!searchQuery.trim()) {
       setDomainValidationError(null);
     }
-  }, [searchQuery]);
+  });
 
   // Handle add domain from search box (updates draft, not saved immediately)
   const handleAddDomainFromSearch = useCallback(
@@ -1318,7 +1377,7 @@ export function BuiltInBlockingEditor({
 
   // Sync customAddressText when draftSettings.customBlockingAddresses changes from external source
   // (e.g., when loading settings or switching nodes)
-  useEffect(() => {
+  useAdjustOnChange(draftSettings?.customBlockingAddresses, () => {
     if (draftSettings?.customBlockingAddresses) {
       const currentAddresses = customAddressText
         .split(/[\r\n]+/)
@@ -1333,7 +1392,7 @@ export function BuiltInBlockingEditor({
         setCustomAddressText(settingsAddresses.join("\n"));
       }
     }
-  }, [draftSettings?.customBlockingAddresses, customAddressText]);
+  });
 
   if (loading) {
     return (

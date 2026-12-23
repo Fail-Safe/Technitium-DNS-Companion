@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useAdjustOnChange } from '../../hooks/useAdjustOnChange';
 import type { MigrationDhcpReservation } from '../../types/migrationPreview';
 import { AppInput, AppTextarea } from '../common/AppInput';
 
@@ -17,14 +18,14 @@ export function DhcpReservationsEditor({ reservations, onSave }: DhcpReservation
     const [error, setError] = useState<string | undefined>();
     const [saving, setSaving] = useState(false);
 
-    useEffect(() => {
+    useAdjustOnChange(reservations, () => {
         const nextDrafts = mapToDrafts(reservations);
         setDrafts(nextDrafts);
         setBaseline(serializeReservations(reservations));
         if (!nextDrafts.some((item) => item.internalId === activeId)) {
             setActiveId(nextDrafts[0]?.internalId ?? null);
         }
-    }, [reservations, activeId]);
+    });
 
     const activeReservation = drafts.find((item) => item.internalId === activeId) ?? null;
 
