@@ -15,13 +15,22 @@ import {
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import { AppInput, AppTextarea } from "../components/common/AppInput";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import { GroupCredentialStatusBanner } from "../components/common/GroupCredentialStatusBanner";
 import { apiFetch, apiFetchStatus } from "../config";
 import { useTechnitiumState } from "../context/useTechnitiumState";
 import { useToast } from "../context/useToast";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import type { DomainGroup } from "../types/domainGroups";
 import type {
   DnsSchedule,
@@ -387,14 +396,14 @@ function TimeWindowArc({
   const interactive = !!(onStartChange || onEndChange);
 
   const svgRef = useRef<SVGSVGElement>(null);
-  const draggingRef = useRef<"start" | "end" | null>(null);
+  const [draggingDot, setDraggingDot] = useState<"start" | "end" | null>(null);
   const [hovered, setHovered] = useState<"start" | "end" | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Always-fresh move handler — avoids stale closures in the mounted effect
-  const handleMoveRef = useRef<(cx: number, cy: number) => void>(() => {});
-  handleMoveRef.current = (clientX: number, clientY: number) => {
-    const which = draggingRef.current;
+  // Always-fresh move handler via useEffectEvent: reads current draggingDot /
+  // callbacks without re-subscribing the document listeners on every render.
+  const handleMove = useEffectEvent((clientX: number, clientY: number) => {
+    const which = draggingDot;
     if (!which) return;
     const svg = svgRef.current;
     if (!svg) return;
@@ -413,21 +422,20 @@ function TimeWindowArc({
     const time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
     if (which === "start") onStartChange?.(time);
     else onEndChange?.(time);
-  };
+  });
 
   useEffect(() => {
-    const onMouseMove = (e: MouseEvent) =>
-      handleMoveRef.current(e.clientX, e.clientY);
+    const onMouseMove = (e: MouseEvent) => handleMove(e.clientX, e.clientY);
     const onTouchMove = (e: TouchEvent) => {
       const t = e.touches[0];
       if (t) {
         e.preventDefault();
-        handleMoveRef.current(t.clientX, t.clientY);
+        handleMove(t.clientX, t.clientY);
       }
     };
     const onEnd = () => {
-      if (draggingRef.current) {
-        draggingRef.current = null;
+      if (draggingDot) {
+        setDraggingDot(null);
         setIsDragging(false);
         setHovered(null);
       }
@@ -442,12 +450,12 @@ function TimeWindowArc({
       document.removeEventListener("touchmove", onTouchMove);
       document.removeEventListener("touchend", onEnd);
     };
-  }, []); // mount/unmount only — handleMoveRef stays current via ref pattern
+  }, [draggingDot]); // re-subscribe only when the dragged dot changes
 
   const startDot = (e: React.MouseEvent | React.TouchEvent, which: "start" | "end") => {
     e.preventDefault();
     if (!interactive) return;
-    draggingRef.current = which;
+    setDraggingDot(which);
     setIsDragging(true);
   };
 
@@ -493,11 +501,11 @@ function TimeWindowArc({
   ] as const;
 
   const dotR = (which: "start" | "end") =>
-    hovered === which || (isDragging && draggingRef.current === which) ? 6 : 4;
+    hovered === which || (isDragging && draggingDot === which) ? 6 : 4;
 
   const dotCursor = (which: "start" | "end"): React.CSSProperties =>
     interactive
-      ? { cursor: isDragging && draggingRef.current === which ? "grabbing" : "grab" }
+      ? { cursor: isDragging && draggingDot === which ? "grabbing" : "grab" }
       : {};
 
   return (
@@ -1619,13 +1627,13 @@ function TemporaryOverrideForm({
     "subject" | "body" | null
   >(null);
 
-  useEffect(() => {
+  useAdjustOnChange(draft.domainEntries, () => {
     setDomainEntriesText(draft.domainEntries.join("\n"));
-  }, [draft.domainEntries]);
+  });
 
-  useEffect(() => {
+  useAdjustOnChange(draft.notifyEmails, () => {
     setEmailText(draft.notifyEmails.join("\n"));
-  }, [draft.notifyEmails]);
+  });
 
   const insertTokenIntoField = useCallback(
     (field: "subject" | "body", token: string, dropTarget?: HTMLElement) => {
@@ -2212,15 +2220,11 @@ export function AutomationPage() {
     await reloadAdvancedBlocking();
   }, [advancedBlocking, loadingAdvancedBlocking, reloadAdvancedBlocking]);
 
-  const [availableAbGroups, setAvailableAbGroups] = useState<string[]>([]);
-
-  useEffect(() => {
+  const availableAbGroups = useMemo(() => {
     if (!isAdvancedBlockingActive) {
-      setAvailableAbGroups([]);
-      return;
+      return [];
     }
-    void ensureAdvancedBlockingLoaded();
-    const names = [
+    return [
       ...new Set(
         (advancedBlocking?.nodes ?? [])
           .flatMap((n) => n.config?.groups ?? [])
@@ -2228,8 +2232,14 @@ export function AutomationPage() {
           .filter(Boolean),
       ),
     ].sort();
-    setAvailableAbGroups(names);
-  }, [isAdvancedBlockingActive, advancedBlocking, ensureAdvancedBlockingLoaded]);
+  }, [advancedBlocking, isAdvancedBlockingActive]);
+
+  useEffect(() => {
+    if (!isAdvancedBlockingActive) {
+      return;
+    }
+    void ensureAdvancedBlockingLoaded();
+  }, [isAdvancedBlockingActive, ensureAdvancedBlockingLoaded]);
 
   // Domain Groups (for schedule form)
   const [availableDomainGroups, setAvailableDomainGroups] = useState<DomainGroup[]>([]);
@@ -2365,11 +2375,64 @@ export function AutomationPage() {
   // before loadAll() is called again, preventing infinite loading state.
   useEffect(() => {
     mountedRef.current = true;
-    void loadAll();
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [
+          tokenRes,
+          storageRes,
+          evalRes,
+          schedulesRes,
+          overridesRes,
+          stateRes,
+          dgRes,
+          smtpRes,
+        ] = await Promise.all([
+          apiFetchStatus("/nodes/dns-schedules/token/status"),
+          apiFetchStatus("/nodes/dns-schedules/storage/status"),
+          apiFetchStatus("/nodes/dns-schedules/evaluator/status"),
+          apiFetch("/nodes/dns-schedules/rules"),
+          apiFetch("/nodes/dns-overrides/temporary"),
+          apiFetchStatus("/nodes/dns-schedules/state"),
+          apiFetch("/domain-groups"),
+          apiFetchStatus("/nodes/log-alerts/smtp/status"),
+        ]);
+        if (cancelled || !mountedRef.current) return;
+        if (tokenRes.ok)
+          setTokenStatus((await tokenRes.json()) as DnsScheduleTokenStatus);
+        if (storageRes.ok)
+          setStorageStatus(
+            (await storageRes.json()) as DnsSchedulesStorageStatus,
+          );
+        if (evalRes.ok)
+          setEvaluatorStatus(
+            (await evalRes.json()) as DnsScheduleEvaluatorStatus,
+          );
+        if (schedulesRes.ok)
+          setSchedules((await schedulesRes.json()) as DnsSchedule[]);
+        if (overridesRes.ok)
+          setTemporaryOverrides(
+            (await overridesRes.json()) as DnsTemporaryOverride[],
+          );
+        if (stateRes.ok)
+          setAppliedState((await stateRes.json()) as DnsScheduleStateEntry[]);
+        if (dgRes.ok)
+          setAvailableDomainGroups((await dgRes.json()) as DomainGroup[]);
+        if (smtpRes.ok)
+          setSmtpStatus((await smtpRes.json()) as LogAlertsSmtpStatus);
+      } catch (e) {
+        if (cancelled || !mountedRef.current) return;
+        const msg = e instanceof Error ? e.message : "Failed to load schedules.";
+        setError(msg);
+      } finally {
+        if (!cancelled && mountedRef.current) setLoading(false);
+      }
+    })();
     return () => {
+      cancelled = true;
       mountedRef.current = false;
     };
-  }, [loadAll]);
+  }, []);
 
   const [revalidatingToken, setRevalidatingToken] = useState(false);
 

@@ -6,6 +6,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useCallback, useMemo, useState } from "react";
 import type { TechnitiumNode } from "../../context/TechnitiumContext";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import type {
   AdvancedBlockingConfig,
   AdvancedBlockingGroupSettingsDiff,
@@ -680,9 +681,14 @@ export function ConfigurationSyncView({
     [nodes],
   );
 
-  // Auto-select nodes when data loads
-  useMemo(() => {
-    if (availableNodes.length >= 2) {
+  // Auto-select nodes when data loads. Adjust during render so the selected
+  // values are in place before paint, without a cascading effect.
+  useAdjustOnChange(
+    availableNodes.map((node) => node.nodeId).join(","),
+    () => {
+      if (availableNodes.length < 2) {
+        return;
+      }
       // For 1:1 mode
       if (!sourceNodeId && !targetNodeId) {
         setSourceNodeId(availableNodes[0].nodeId);
@@ -695,14 +701,8 @@ export function ConfigurationSyncView({
         const otherNodes = availableNodes.slice(1).map((n) => n.nodeId);
         setSecondaryNodeIds(new Set(otherNodes));
       }
-    }
-  }, [
-    availableNodes,
-    sourceNodeId,
-    targetNodeId,
-    primaryNodeId,
-    secondaryNodeIds.size,
-  ]);
+    },
+  );
 
   // Toggle secondary node selection
   const toggleSecondaryNode = useCallback((nodeId: string) => {

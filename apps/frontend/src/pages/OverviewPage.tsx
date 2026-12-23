@@ -38,7 +38,12 @@ export default function OverviewPage() {
     await fetchNodeOverviews();
   }, [fetchNodeOverviews]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: nodes.length === 0,
@@ -47,12 +52,12 @@ export default function OverviewPage() {
   return (
     <>
       <PullToRefreshIndicator
-        pullDistance={pullToRefresh.pullDistance}
-        threshold={pullToRefresh.threshold}
-        isRefreshing={pullToRefresh.isRefreshing}
+        pullDistance={pullDistance}
+        threshold={threshold}
+        isRefreshing={isRefreshing}
       />
       <section
-        ref={pullToRefresh.containerRef}
+        ref={containerRef}
         className="dashboard dashboard--overview"
       >
         <header className="dashboard__header">

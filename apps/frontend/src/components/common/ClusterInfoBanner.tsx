@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import "./ClusterInfoBanner.css";
 
 interface ClusterInfoBannerProps {
@@ -46,6 +47,12 @@ export function ClusterInfoBanner({
     }
   };
 
+  useAdjustOnChange(show, () => {
+    if (!show) {
+      setIsExpanded(false);
+    }
+  });
+
   // Clear dismissed state when clustering is disabled
   useEffect(() => {
     if (show) {
@@ -58,8 +65,6 @@ export function ClusterInfoBanner({
     if (hasEverShownRef.current) {
       localStorage.removeItem("clusterBannerDismissed");
     }
-
-    setIsExpanded(false);
   }, [show]);
 
   if (!show) {

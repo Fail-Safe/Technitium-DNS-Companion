@@ -13,6 +13,7 @@ import { apiFetch } from "../config";
 import { useTechnitiumState } from "../context/useTechnitiumState";
 import { useToast } from "../context/useToast";
 import { useIsClusterEnabled, usePrimaryNode } from "../hooks/usePrimaryNode";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import type {
   AllDomainEntry,
@@ -66,8 +67,22 @@ export const DnsLookupPage: React.FC = () => {
   const [pageSize] = useState(1000);
   const [isSearchPending, setIsSearchPending] = useState(false);
   const [useClientSideFiltering, setUseClientSideFiltering] = useState(false); // Switch between client/server filtering
-  const [regexValid, setRegexValid] = useState(true);
-  const [regexError, setRegexError] = useState("");
+  const regexValidation = React.useMemo(() => {
+    if (searchMode !== "regex" || !searchFilter.trim()) {
+      return { valid: true, error: "" };
+    }
+    try {
+      new RegExp(searchFilter);
+      return { valid: true, error: "" };
+    } catch (error) {
+      return {
+        valid: false,
+        error: error instanceof Error ? error.message : "Invalid regex",
+      };
+    }
+  }, [searchFilter, searchMode]);
+  const regexValid = regexValidation.valid;
+  const regexError = regexValidation.error;
   const abortControllerRef = React.useRef<AbortController | null>(null);
 
   // Exact match check (All Domains tab, Text mode only)
@@ -85,24 +100,27 @@ export const DnsLookupPage: React.FC = () => {
     });
 
   // Auto-select first node (or Primary if in cluster mode)
-  React.useEffect(() => {
-    if (nodes.length > 0 && !selectedNodeId) {
-      // If clustering is enabled, auto-select Primary node
-      if (isClusterEnabled && primaryNode) {
-        setSelectedNodeId(primaryNode.id);
-      } else if (nodes.length > 0) {
-        setSelectedNodeId(nodes[0].id);
+  useAdjustOnChange(
+    `${nodes.map((node) => node.id).join(",")}:${selectedNodeId}:${isClusterEnabled}:${primaryNode?.id ?? ""}`,
+    () => {
+      if (nodes.length > 0 && !selectedNodeId) {
+        // If clustering is enabled, auto-select Primary node
+        if (isClusterEnabled && primaryNode) {
+          setSelectedNodeId(primaryNode.id);
+        } else if (nodes.length > 0) {
+          setSelectedNodeId(nodes[0].id);
+        }
       }
-    }
-    // If clustering was just enabled and current selection is not Primary, switch to Primary
-    else if (
-      isClusterEnabled &&
-      primaryNode &&
-      selectedNodeId !== primaryNode.id
-    ) {
-      setSelectedNodeId(primaryNode.id);
-    }
-  }, [nodes, selectedNodeId, isClusterEnabled, primaryNode]);
+      // If clustering was just enabled and current selection is not Primary, switch to Primary
+      else if (
+        isClusterEnabled &&
+        primaryNode &&
+        selectedNodeId !== primaryNode.id
+      ) {
+        setSelectedNodeId(primaryNode.id);
+      }
+    },
+  );
 
   // Load available groups when node changes
   React.useEffect(() => {
@@ -306,62 +324,49 @@ export const DnsLookupPage: React.FC = () => {
     // For policy and global tabs, there's no data to refresh without user input
   }, [activeTab, selectedNodeId, searchFilter, loadAllDomains]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: !selectedNodeId,
   });
 
-  // Validate regex as user types (only in regex mode)
-  React.useEffect(() => {
-    if (searchMode !== "regex" || !searchFilter.trim()) {
-      setRegexValid(true);
-      setRegexError("");
-      return;
-    }
+  const exactCheckExtracted = extractDomainFromInput(searchFilter).trim();
+  const exactCheckEligible =
+    activeTab === "domains" &&
+    Boolean(selectedNodeId) &&
+    searchMode === "text" &&
+    Boolean(searchFilter.trim()) &&
+    Boolean(exactCheckExtracted) &&
+    (exactCheckExtracted.includes(".") || exactCheckExtracted.startsWith("["));
 
-    try {
-      new RegExp(searchFilter);
-      setRegexValid(true);
-      setRegexError("");
-    } catch (error) {
-      setRegexValid(false);
-      setRegexError(error instanceof Error ? error.message : "Invalid regex");
-    }
-  }, [searchFilter, searchMode]);
+  useAdjustOnChange(
+    `${activeTab}:${selectedNodeId}:${searchMode}:${searchFilter}`,
+    () => {
+      if (!exactCheckEligible) {
+        setExactCheckDomain("");
+        setExactCheckResult(null);
+        setExactCheckLoading(false);
+        setExactCheckError("");
+        return;
+      }
+      setExactCheckDomain(exactCheckExtracted);
+      setExactCheckLoading(true);
+      setExactCheckError("");
+    },
+  );
 
   // Exact match lookup for All Domains search (helps when the match isn't on page 1)
   React.useEffect(() => {
-    if (activeTab !== "domains" || !selectedNodeId) return;
-
-    // Only show/use this in Text mode (regex mode would be misleading)
-    if (searchMode !== "text") {
+    if (!exactCheckEligible) {
       if (exactCheckAbortRef.current) exactCheckAbortRef.current.abort();
-      setExactCheckDomain("");
-      setExactCheckResult(null);
-      setExactCheckLoading(false);
-      setExactCheckError("");
       return;
     }
 
-    const extracted = extractDomainFromInput(searchFilter);
-    const trimmed = extracted.trim();
-    const isDomainLike = trimmed.includes(".") || trimmed.startsWith("[");
-
-    if (!searchFilter.trim() || !trimmed || !isDomainLike) {
-      if (exactCheckAbortRef.current) exactCheckAbortRef.current.abort();
-      setExactCheckDomain("");
-      setExactCheckResult(null);
-      setExactCheckLoading(false);
-      setExactCheckError("");
-      return;
-    }
-
-    setExactCheckDomain(trimmed);
-    setExactCheckLoading(true);
-    setExactCheckError("");
-
-    // Cancel any in-flight exact check
     if (exactCheckAbortRef.current) {
       exactCheckAbortRef.current.abort();
     }
@@ -372,7 +377,7 @@ export const DnsLookupPage: React.FC = () => {
     const timeoutId = window.setTimeout(async () => {
       try {
         const response = await apiFetch(
-          `/domain-lists/${selectedNodeId}/check?domain=${encodeURIComponent(trimmed)}`,
+          `/domain-lists/${selectedNodeId}/check?domain=${encodeURIComponent(exactCheckExtracted)}`,
           { signal: controller.signal },
         );
 
@@ -397,7 +402,7 @@ export const DnsLookupPage: React.FC = () => {
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [activeTab, selectedNodeId, searchMode, searchFilter]);
+  }, [exactCheckEligible, exactCheckExtracted, selectedNodeId]);
 
   // Client-side filtering - instant when we have full cache
   const clientFilteredDomains = React.useMemo(() => {
@@ -441,14 +446,25 @@ export const DnsLookupPage: React.FC = () => {
     allDomains,
   ]);
 
+  useAdjustOnChange(
+    `${activeTab}:${selectedNodeId}:${searchFilter}:${searchMode}:${typeFilter}:${useClientSideFiltering}:${fullDomainCache.length}`,
+    () => {
+      if (activeTab !== "domains" || !selectedNodeId) return;
+      if (useClientSideFiltering && fullDomainCache.length > 0) {
+        setActiveSearchTerm(searchFilter);
+        setIsSearchPending(false);
+        return;
+      }
+      setIsSearchPending(true);
+    },
+  );
+
   // Debounced search with request cancellation - reload domains when search/filters change
   React.useEffect(() => {
     if (activeTab !== "domains" || !selectedNodeId) return;
 
-    // If using client-side filtering, update activeSearchTerm instantly
+    // Client-side filtering updates activeSearchTerm during render.
     if (useClientSideFiltering && fullDomainCache.length > 0) {
-      setActiveSearchTerm(searchFilter);
-      setIsSearchPending(false);
       return;
     }
 
@@ -456,9 +472,6 @@ export const DnsLookupPage: React.FC = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
-
-    // Show pending indicator immediately for server-side
-    setIsSearchPending(true);
 
     // Debounce server-side search so intermediate keystrokes do not reach the API.
     const timeoutId = setTimeout(() => {
@@ -636,11 +649,11 @@ export const DnsLookupPage: React.FC = () => {
   return (
     <>
       <PullToRefreshIndicator
-        pullDistance={pullToRefresh.pullDistance}
-        threshold={pullToRefresh.threshold}
-        isRefreshing={pullToRefresh.isRefreshing}
+        pullDistance={pullDistance}
+        threshold={threshold}
+        isRefreshing={isRefreshing}
       />
-      <div className="dns-lookup" ref={pullToRefresh.containerRef}>
+      <div className="dns-lookup" ref={containerRef}>
         <div className="dns-lookup__header">
           <div>
             <h1>DNS Lookup</h1>

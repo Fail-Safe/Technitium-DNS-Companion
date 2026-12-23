@@ -87,6 +87,7 @@ const {
       loadingAdvancedBlocking: false,
       advancedBlockingError: undefined,
       reloadAdvancedBlocking: vi.fn().mockResolvedValue(undefined),
+      getAdvancedBlockingSnapshot: vi.fn().mockResolvedValue(undefined),
       saveAdvancedBlockingConfig: vi.fn().mockResolvedValue(undefined),
       blockingStatus: { nodes: [] },
       loadingBlockingStatus: false,

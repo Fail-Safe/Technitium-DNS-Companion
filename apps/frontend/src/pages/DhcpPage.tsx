@@ -6,7 +6,7 @@ import {
   faPlus,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import { Divider } from "../components/common/Divider";
 import { PullToRefreshIndicator } from "../components/common/PullToRefreshIndicator";
@@ -16,6 +16,7 @@ import { DhcpBulkSyncResultsModal } from "../components/DhcpBulkSyncResultsModal
 import { useTechnitiumState } from "../context/useTechnitiumState";
 import { useToast } from "../context/useToast";
 import { useNavigationBlocker } from "../hooks/useNavigationBlocker";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import type {
   DhcpBulkSyncRequest,
@@ -669,7 +670,7 @@ export function DhcpPage() {
   // Baseline scope for dirty detection (stored as serialized JSON string)
   const [baselineJson, setBaselineJson] = useState<string | undefined>();
   const [showChangesSummary, setShowChangesSummary] = useState(false);
-  const needsBaselineCaptureRef = useRef(false);
+  const [baselineCaptureEpoch, setBaselineCaptureEpoch] = useState(0);
 
   // Bulk sync state
   const [showBulkSyncModal, setShowBulkSyncModal] = useState(false);
@@ -801,7 +802,12 @@ export function DhcpPage() {
     }
   }, [loadDhcpScopes, selectedNodeId]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: !selectedNodeId,
@@ -820,18 +826,17 @@ export function DhcpPage() {
     setFirstScopeEnableScope(true);
   }, []);
 
-  useEffect(() => {
+  useAdjustOnChange(selectedNodeId, () => {
     resetCreateScopeDraft();
     setCreateScopeState("idle");
     setCreateScopeMessage(undefined);
     setCreateScopeError(undefined);
-  }, [resetCreateScopeDraft, selectedNodeId]);
+  });
 
   const syncDraftWithScope = useCallback((scope?: TechnitiumDhcpScope) => {
     if (!scope) {
       // Clear baseline when no scope
       setBaselineJson(undefined);
-      needsBaselineCaptureRef.current = false;
       setDraftStartingAddress("");
       setDraftEndingAddress("");
       setDraftSubnetMask("");
@@ -970,8 +975,8 @@ export function DhcpPage() {
     setCloneDomainSearchList((scope.domainSearchList ?? []).join("\n"));
     setCloneUseThisDnsServer(scope.useThisDnsServer ?? false);
 
-    // Mark that we need to capture baseline after state updates
-    needsBaselineCaptureRef.current = true;
+    // Capture baseline on the next render, after draft state has updated.
+    setBaselineCaptureEpoch((epoch) => epoch + 1);
   }, []);
 
   // Serialize draft fields back to a scope object for comparison
@@ -1146,15 +1151,15 @@ export function DhcpPage() {
   );
 
   // Capture baseline after draft state is fully updated
-  useEffect(() => {
-    if (needsBaselineCaptureRef.current && currentScope) {
-      const serialized = serializeDraftToScope();
-      if (serialized) {
-        setBaselineJson(JSON.stringify(serialized));
-        needsBaselineCaptureRef.current = false;
-      }
+  useAdjustOnChange(baselineCaptureEpoch, () => {
+    if (baselineCaptureEpoch === 0 || !currentScope) {
+      return;
     }
-  }, [currentScope, serializeDraftToScope]);
+    const serialized = serializeDraftToScope();
+    if (serialized) {
+      setBaselineJson(JSON.stringify(serialized));
+    }
+  });
 
   // Check if scope enabled state differs from baseline
   const isScopeEnabledDirty = draftScopeEnabled !== baselineScopeEnabled;
@@ -2145,55 +2150,76 @@ export function DhcpPage() {
     }
   }, [updateState, updateMessage]);
 
-  useEffect(() => {
-    if (!selectedNodeId && nodes.length > 0) {
-      setSelectedNodeId(nodes[0].id);
-    }
-  }, [nodes, selectedNodeId]);
+  useAdjustOnChange(
+    `${selectedNodeId}:${nodes.map((node) => node.id).join(",")}`,
+    () => {
+      if (!selectedNodeId && nodes.length > 0) {
+        setSelectedNodeId(nodes[0].id);
+      }
+    },
+  );
 
-  useEffect(() => {
-    const hasRemoteTargets = nodes.some((node) => node.id !== selectedNodeId);
+  useAdjustOnChange(
+    `${cloneMode}:${selectedNodeId}:${nodes.map((node) => node.id).join(",")}`,
+    () => {
+      const hasRemoteTargets = nodes.some((node) => node.id !== selectedNodeId);
 
-    if (!hasRemoteTargets && cloneMode === "remote") {
-      setCloneMode("local");
-    }
-  }, [nodes, selectedNodeId, cloneMode]);
-
-  // Helper function to refresh scope counts for all nodes
-  const refreshScopeCounts = useCallback(async () => {
-    const counts = new Map<string, number>();
-    await Promise.all(
-      nodes.map(async (node) => {
-        try {
-          const envelope = await loadDhcpScopes(node.id);
-          counts.set(node.id, envelope.data?.scopes?.length ?? 0);
-        } catch {
-          counts.set(node.id, 0);
-        }
-      }),
-    );
-    setScopeCountByNode(counts);
-  }, [nodes, loadDhcpScopes]);
+      if (!hasRemoteTargets && cloneMode === "remote") {
+        setCloneMode("local");
+      }
+    },
+  );
 
   // Load scope counts for all nodes (for node selector cards)
   useEffect(() => {
-    if (nodes.length > 0) {
-      refreshScopeCounts();
+    if (nodes.length === 0) {
+      return;
     }
-  }, [nodes, refreshScopeCounts]);
+
+    let cancelled = false;
+    void (async () => {
+      const counts = new Map<string, number>();
+      await Promise.all(
+        nodes.map(async (node) => {
+          try {
+            const envelope = await loadDhcpScopes(node.id);
+            counts.set(node.id, envelope.data?.scopes?.length ?? 0);
+          } catch {
+            counts.set(node.id, 0);
+          }
+        }),
+      );
+      if (!cancelled) {
+        setScopeCountByNode(counts);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [nodes, loadDhcpScopes]);
 
   // Load source node scopes for bulk sync preview
+  useAdjustOnChange(
+    `${activePageTab}:${bulkSyncSourceNodeId}:${bulkSyncPreviewRefreshToken}`,
+    () => {
+      if (activePageTab !== "bulk-sync" || !bulkSyncSourceNodeId) {
+        setBulkSyncSourceScopes([]);
+        setBulkSyncSourceScopesLoading(false);
+        return;
+      }
+      setBulkSyncSourceScopesLoading(true);
+    },
+  );
+
   useEffect(() => {
     let cancelled = false;
 
-    // Only load if we're on the bulk sync tab
     if (activePageTab !== "bulk-sync" || !bulkSyncSourceNodeId) {
-      setBulkSyncSourceScopes([]);
       return;
     }
 
     const loadSourceScopes = async () => {
-      setBulkSyncSourceScopesLoading(true);
       try {
         const envelope = await loadDhcpScopes(bulkSyncSourceNodeId);
         if (!cancelled) {
@@ -2211,7 +2237,7 @@ export function DhcpPage() {
       }
     };
 
-    loadSourceScopes();
+    void loadSourceScopes();
 
     return () => {
       cancelled = true;
@@ -2224,12 +2250,20 @@ export function DhcpPage() {
   ]);
 
   // Load target node scopes for bulk sync preview (to show conflicts)
+  useAdjustOnChange(
+    `${activePageTab}:${bulkSyncTargetNodeIds.join(",")}:${bulkSyncPreviewRefreshToken}`,
+    () => {
+      if (activePageTab !== "bulk-sync" || bulkSyncTargetNodeIds.length === 0) {
+        setBulkSyncTargetScopes(new Map());
+      }
+    },
+  );
+
   useEffect(() => {
     let cancelled = false;
 
     // Only load if we're on the bulk sync tab and have targets selected
     if (activePageTab !== "bulk-sync" || bulkSyncTargetNodeIds.length === 0) {
-      setBulkSyncTargetScopes(new Map());
       return;
     }
 
@@ -2272,8 +2306,7 @@ export function DhcpPage() {
     loadDhcpScopes,
   ]);
 
-  useEffect(() => {
-    let cancelled = false;
+  useAdjustOnChange(selectedNodeId, () => {
     if (!selectedNodeId) {
       setScopes([]);
       setSelectedScopeName(undefined);
@@ -2281,9 +2314,15 @@ export function DhcpPage() {
       setScopeListError(undefined);
       return;
     }
-
     setScopeListState("loading");
     setScopeListError(undefined);
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedNodeId) {
+      return;
+    }
 
     loadDhcpScopes(selectedNodeId)
       .then((envelope) => {
@@ -2329,27 +2368,30 @@ export function DhcpPage() {
     };
   }, [selectedNodeId, loadDhcpScopes]);
 
-  useEffect(() => {
-    if (cloneMode !== "remote") {
-      setTargetNodeId("");
-      return;
-    }
-
-    const remoteNodes = nodes.filter((node) => node.id !== selectedNodeId);
-
-    if (remoteNodes.length === 0) {
-      setTargetNodeId("");
-      return;
-    }
-
-    setTargetNodeId((previous) => {
-      if (previous && remoteNodes.some((node) => node.id === previous)) {
-        return previous;
+  useAdjustOnChange(
+    `${cloneMode}:${selectedNodeId}:${nodes.map((node) => node.id).join(",")}:${targetNodeId}`,
+    () => {
+      if (cloneMode !== "remote") {
+        setTargetNodeId("");
+        return;
       }
 
-      return remoteNodes[0]?.id ?? "";
-    });
-  }, [cloneMode, nodes, selectedNodeId]);
+      const remoteNodes = nodes.filter((node) => node.id !== selectedNodeId);
+
+      if (remoteNodes.length === 0) {
+        setTargetNodeId("");
+        return;
+      }
+
+      setTargetNodeId((previous) => {
+        if (previous && remoteNodes.some((node) => node.id === previous)) {
+          return previous;
+        }
+
+        return remoteNodes[0]?.id ?? "";
+      });
+    },
+  );
 
   const selectedScopeSummary = useMemo(() => {
     if (!selectedScopeName) {
@@ -2359,59 +2401,106 @@ export function DhcpPage() {
     return scopes.find((scope) => scope.name === selectedScopeName);
   }, [scopes, selectedScopeName]);
 
-  useEffect(() => {
-    if (!selectedScopeName) {
-      setEnableOnTarget(cloneMode === "local" ? false : true);
-      return;
-    }
+  useAdjustOnChange(
+    `${selectedScopeName ?? ""}:${cloneMode}:${selectedScopeSummary?.enabled ?? ""}`,
+    () => {
+      if (!selectedScopeName) {
+        setEnableOnTarget(cloneMode === "local" ? false : true);
+        return;
+      }
 
-    if (cloneMode === "local") {
-      setEnableOnTarget(false);
-      return;
-    }
+      if (cloneMode === "local") {
+        setEnableOnTarget(false);
+        return;
+      }
 
-    setEnableOnTarget(selectedScopeSummary?.enabled ?? false);
-  }, [selectedScopeName, selectedScopeSummary, cloneMode]);
+      setEnableOnTarget(selectedScopeSummary?.enabled ?? false);
+    },
+  );
 
-  useEffect(() => {
+  useAdjustOnChange(selectedScopeSummary, () => {
     const enabled = selectedScopeSummary?.enabled ?? false;
     setDraftScopeEnabled(enabled);
     setBaselineScopeEnabled(enabled);
-  }, [selectedScopeSummary]);
+  });
 
-  useEffect(() => {
+  useAdjustOnChange(`${selectedNodeId}:${selectedScopeName ?? ""}`, () => {
     setUpdateState("idle");
     setUpdateMessage(undefined);
     setUpdateError(undefined);
-  }, [selectedNodeId, selectedScopeName]);
+  });
 
-  useEffect(() => {
+  useAdjustOnChange(`${selectedScopeName ?? ""}:${cloneMode}`, () => {
     setNewScopeNameTouched(false);
-  }, [selectedScopeName, cloneMode]);
+  });
 
-  useEffect(() => {
-    if (!selectedScopeName) {
-      setNewScopeName("");
-      return;
-    }
-
-    if (!newScopeNameTouched) {
-      if (cloneMode === "local") {
-        setNewScopeName(`${selectedScopeName}-copy`);
-      } else {
+  useAdjustOnChange(
+    `${selectedScopeName ?? ""}:${cloneMode}:${newScopeNameTouched}`,
+    () => {
+      if (!selectedScopeName) {
         setNewScopeName("");
+        return;
       }
-    }
-  }, [selectedScopeName, cloneMode, newScopeNameTouched]);
+
+      if (!newScopeNameTouched) {
+        if (cloneMode === "local") {
+          setNewScopeName(`${selectedScopeName}-copy`);
+        } else {
+          setNewScopeName("");
+        }
+      }
+    },
+  );
+
+  useAdjustOnChange(
+    `${selectedNodeId}:${selectedScopeName ?? ""}:${scopeListState}:${currentScope?.name ?? ""}:${scopeDetailState}:${scopes.map((scope) => scope.name).join(",")}`,
+    () => {
+      if (!selectedNodeId || !selectedScopeName) {
+        setCurrentScope(undefined);
+        setScopeDetailState("idle");
+        setScopeDetailError(undefined);
+        syncDraftWithScope(undefined);
+        return;
+      }
+
+      if (scopeListState !== "success") {
+        return;
+      }
+
+      const selectedExists = scopes.some(
+        (scope) => scope.name === selectedScopeName,
+      );
+      if (!selectedExists) {
+        return;
+      }
+
+      if (
+        currentScope?.name === selectedScopeName &&
+        scopeDetailState === "success"
+      ) {
+        return;
+      }
+
+      const cacheKey = buildScopeKey(selectedNodeId, selectedScopeName);
+      const cached = detailCache.get(cacheKey);
+
+      if (cached) {
+        setCurrentScope(cached);
+        setScopeDetailState("success");
+        setScopeDetailError(undefined);
+        syncDraftWithScope(cached);
+        return;
+      }
+
+      setScopeDetailState("loading");
+      setScopeDetailError(undefined);
+    },
+  );
 
   useEffect(() => {
     let cancelled = false;
 
     if (!selectedNodeId || !selectedScopeName) {
-      setCurrentScope(undefined);
-      setScopeDetailState("idle");
-      setScopeDetailError(undefined);
-      syncDraftWithScope(undefined);
       return;
     }
 
@@ -2434,18 +2523,9 @@ export function DhcpPage() {
     }
 
     const cacheKey = buildScopeKey(selectedNodeId, selectedScopeName);
-    const cached = detailCache.get(cacheKey);
-
-    if (cached) {
-      setCurrentScope(cached);
-      setScopeDetailState("success");
-      setScopeDetailError(undefined);
-      syncDraftWithScope(cached);
+    if (detailCache.get(cacheKey)) {
       return;
     }
-
-    setScopeDetailState("loading");
-    setScopeDetailError(undefined);
 
     loadDhcpScope(selectedNodeId, selectedScopeName)
       .then((envelope) => {
@@ -2493,18 +2573,21 @@ export function DhcpPage() {
     syncDraftWithScope,
   ]);
 
-  useEffect(() => {
-    setCloneState("idle");
-    setCloneMessage(undefined);
-    setCloneError(undefined);
-  }, [selectedNodeId, selectedScopeName, cloneMode]);
+  useAdjustOnChange(
+    `${selectedNodeId}:${selectedScopeName ?? ""}:${cloneMode}`,
+    () => {
+      setCloneState("idle");
+      setCloneMessage(undefined);
+      setCloneError(undefined);
+    },
+  );
 
-  useEffect(() => {
+  useAdjustOnChange(`${selectedScopeName ?? ""}:${selectedNodeId}`, () => {
     setRenameScopeName(selectedScopeName ?? "");
     setRenameState("idle");
     setRenameMessage(undefined);
     setRenameError(undefined);
-  }, [selectedScopeName, selectedNodeId]);
+  });
 
   const targetNodeOptions = useMemo(() => {
     return nodes.filter((node) => node.id !== selectedNodeId);
@@ -3695,7 +3778,7 @@ export function DhcpPage() {
   );
 
   // Preload source/target scope details for merge-missing so badges are accurate without expanding
-  const preloadMergeMissingScopeDetails = useCallback(async () => {
+  const preloadMergeMissingScopeDetails = async () => {
     if (bulkSyncStrategy !== "merge-missing") return;
     if (bulkSyncTargetNodeIds.length === 0 || bulkSyncSourceScopes.length === 0)
       return;
@@ -3783,6 +3866,20 @@ export function DhcpPage() {
         return next;
       });
     }
+  };
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      await Promise.resolve();
+      if (!active) return;
+      await preloadMergeMissingScopeDetails();
+    })();
+    return () => {
+      active = false;
+    };
+    // Re-run when merge-missing inputs change. The loader itself is recreated each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     bulkSyncStrategy,
     bulkSyncTargetNodeIds,
@@ -3793,10 +3890,6 @@ export function DhcpPage() {
     getScopeExistsOnTargets,
     loadDhcpScope,
   ]);
-
-  useEffect(() => {
-    preloadMergeMissingScopeDetails();
-  }, [preloadMergeMissingScopeDetails]);
 
   // Helper to compute differences between source and target scopes
   interface ScopeDiff {
@@ -4240,11 +4333,11 @@ export function DhcpPage() {
 
   return (
     <>
-      <section className="dhcp-page" ref={pullToRefresh.containerRef}>
+      <section className="dhcp-page" ref={containerRef}>
         <PullToRefreshIndicator
-          pullDistance={pullToRefresh.pullDistance}
-          threshold={pullToRefresh.threshold}
-          isRefreshing={pullToRefresh.isRefreshing}
+          pullDistance={pullDistance}
+          threshold={threshold}
+          isRefreshing={isRefreshing}
         />
 
         {activePageTab === "scopes" && (

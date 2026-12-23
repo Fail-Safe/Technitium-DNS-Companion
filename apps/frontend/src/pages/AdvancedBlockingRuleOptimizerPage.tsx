@@ -5,6 +5,7 @@ import { ConfigSnapshotDrawer } from "../components/configuration/ConfigSnapshot
 import { apiFetch } from "../config";
 import { useTechnitiumState } from "../context/useTechnitiumState";
 import { useToast } from "../context/useToast";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import { useIsClusterEnabled, usePrimaryNode } from "../hooks/usePrimaryNode";
 
 type TargetList = "allowedRegex" | "blockedRegex";
@@ -1073,7 +1074,7 @@ export default function AdvancedBlockingRuleOptimizerPage() {
 
   const cards = useMemo(() => toRegexEntryCards(suggestions), [suggestions]);
 
-  useEffect(() => {
+  useAdjustOnChange(cards, () => {
     setSelectedGroupsByCard((previous) => {
       const next: Record<string, string[]> = {};
       let changed = false;
@@ -1103,7 +1104,7 @@ export default function AdvancedBlockingRuleOptimizerPage() {
 
       return changed ? next : previous;
     });
-  }, [cards]);
+  });
 
   const filteredCards = useMemo(() => {
     if (groupFilter === "all") return cards;

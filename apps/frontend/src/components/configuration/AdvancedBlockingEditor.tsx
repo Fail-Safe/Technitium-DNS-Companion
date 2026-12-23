@@ -9,6 +9,7 @@ import type {
   AdvancedBlockingUrlEntry,
   AdvancedBlockingUrlOverride,
 } from "../../types/advancedBlocking";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import { AppInput } from "../common/AppInput";
 
 interface AdvancedBlockingEditorProps {
@@ -72,13 +73,16 @@ export function AdvancedBlockingEditor({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [showChangesSummary, setShowChangesSummary] = useState(false);
 
-  useEffect(() => {
-    if (!nodes.some((node) => node.nodeId === selectedNodeId)) {
-      setSelectedNodeId(nodes[0]?.nodeId ?? "");
-    }
-  }, [nodes, selectedNodeId, setSelectedNodeId]);
+  useAdjustOnChange(
+    `${nodes.map((node) => node.nodeId).join(",")}:${selectedNodeId}`,
+    () => {
+      if (!nodes.some((node) => node.nodeId === selectedNodeId)) {
+        setSelectedNodeId(nodes[0]?.nodeId ?? "");
+      }
+    },
+  );
 
-  useEffect(() => {
+  useAdjustOnChange(`${selectedNodeId}:${nodes.map((node) => node.nodeId).join(",")}`, () => {
     const nextNode = nodes.find((node) => node.nodeId === selectedNodeId);
     const config = nextNode?.config;
 
@@ -99,7 +103,7 @@ export function AdvancedBlockingEditor({
 
     setStatus(undefined);
     setLocalError(undefined);
-  }, [nodes, selectedNodeId]);
+  });
   const selectedNode = useMemo(
     () => nodes.find((node) => node.nodeId === selectedNodeId),
     [nodes, selectedNodeId],
@@ -118,22 +122,25 @@ export function AdvancedBlockingEditor({
     return current ?? draftConfig.groups[0];
   }, [draftConfig, activeGroupName]);
 
-  useEffect(() => {
+  useAdjustOnChange(activeGroup?.name ?? "", () => {
     setRenameValue(activeGroup?.name ?? "");
-  }, [activeGroup]);
+  });
 
-  useEffect(() => {
-    if (!draftConfig) {
-      return;
-    }
+  useAdjustOnChange(
+    `${activeGroupName ?? ""}:${draftConfig?.groups.map((group) => group.name).join(",") ?? ""}`,
+    () => {
+      if (!draftConfig) {
+        return;
+      }
 
-    if (
-      activeGroupName &&
-      !draftConfig.groups.some((group) => group.name === activeGroupName)
-    ) {
-      setActiveGroupName(draftConfig.groups[0]?.name ?? null);
-    }
-  }, [draftConfig, activeGroupName]);
+      if (
+        activeGroupName &&
+        !draftConfig.groups.some((group) => group.name === activeGroupName)
+      ) {
+        setActiveGroupName(draftConfig.groups[0]?.name ?? null);
+      }
+    },
+  );
 
   const serializedDraft = useMemo(
     () => serializeConfig(draftConfig),
@@ -486,11 +493,11 @@ export function AdvancedBlockingEditor({
     return `Pending changes (${items.length}):\n${items.map((item) => `- ${item}`).join("\n")}`;
   }, [pendingChanges]);
 
-  useEffect(() => {
+  useAdjustOnChange(isDirty, () => {
     if (isDirty) {
       setStatus(undefined);
     }
-  }, [isDirty]);
+  });
 
   // Notify parent component of dirty state changes
   useEffect(() => {
@@ -1188,11 +1195,11 @@ function StringListEditor({
 }: StringListEditorProps) {
   const [draft, setDraft] = useState("");
 
-  useEffect(() => {
+  useAdjustOnChange(disabled, () => {
     if (disabled) {
       setDraft("");
     }
-  }, [disabled]);
+  });
 
   const handleAdd = useCallback(() => {
     if (disabled) {
@@ -1360,7 +1367,7 @@ function MappingEditor({
     [],
   );
 
-  useEffect(() => {
+  useAdjustOnChange(`${groups.join(",")}:${selectedGroup}`, () => {
     if (groups.length === 0) {
       setSelectedGroup("");
       return;
@@ -1369,7 +1376,7 @@ function MappingEditor({
     if (!groups.includes(selectedGroup)) {
       setSelectedGroup(groups[0]);
     }
-  }, [groups, selectedGroup]);
+  });
 
   const sortedEntries = useMemo(
     () =>

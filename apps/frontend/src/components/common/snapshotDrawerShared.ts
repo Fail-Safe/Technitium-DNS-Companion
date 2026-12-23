@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 
 export const formatSnapshotDateTime = (value: string): string => {
   try {
@@ -54,16 +55,23 @@ export const useSnapshotDrawerLifecycle = (
     return () => window.removeEventListener("keydown", handleKey);
   }, [isOpen, onClose]);
 
-  useEffect(() => {
+  useAdjustOnChange(isOpen, () => {
     if (isOpen) {
       setIsRendered(true);
       setAnimateOut(false);
-      const timer = window.setTimeout(() => setAnimateIn(true), 10);
-      return () => window.clearTimeout(timer);
+      return;
     }
 
     setAnimateIn(false);
     setAnimateOut(true);
+  });
+
+  useEffect(() => {
+    if (isOpen) {
+      const timer = window.setTimeout(() => setAnimateIn(true), 10);
+      return () => window.clearTimeout(timer);
+    }
+
     const timeout = window.setTimeout(() => {
       setIsRendered(false);
       setAnimateOut(false);

@@ -23,29 +23,27 @@ export function InstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [isIOS] = useState(() => {
+    const windowWithMsStream = window as WindowWithMSStream;
+    return (
+      /iPad|iPhone|iPod/.test(navigator.userAgent) &&
+      !windowWithMsStream.MSStream
+    );
+  });
+  const [isInstalled] = useState(() => {
+    const nav = navigator as NavigatorWithExtras;
+    return (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean(nav.standalone) ||
+      document.referrer.includes("android-app://")
+    );
+  });
   const [showIOSInstructions, setShowIOSInstructions] = useState(false);
 
   useEffect(() => {
-    // Check if app is already installed (works for both Android and iOS)
-    const nav = navigator as NavigatorWithExtras;
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      Boolean(nav.standalone) ||
-      document.referrer.includes("android-app://");
-
-    if (isStandalone) {
-      setIsInstalled(true);
+    if (isInstalled) {
       return;
     }
-
-    // Detect iOS
-    const windowWithMsStream = window as WindowWithMSStream;
-    const iOS =
-      /iPad|iPhone|iPod/.test(navigator.userAgent) &&
-      !windowWithMsStream.MSStream;
-    setIsIOS(iOS);
 
     // Listen for the beforeinstallprompt event (Chrome, Edge, etc.)
     const handleBeforeInstallPrompt = (e: BeforeInstallPromptEvent) => {
@@ -67,7 +65,7 @@ export function InstallPrompt() {
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
 
     // For iOS, show prompt after a short delay if not installed
-    if (iOS && !isInstalled) {
+    if (isIOS && !isInstalled) {
       const timer = setTimeout(() => setShowPrompt(true), 3000);
       return () => clearTimeout(timer);
     }
@@ -78,7 +76,7 @@ export function InstallPrompt() {
         handleBeforeInstallPrompt,
       );
     };
-  }, [isInstalled]);
+  }, [isInstalled, isIOS]);
 
   const handleInstallClick = async () => {
     if (isIOS) {

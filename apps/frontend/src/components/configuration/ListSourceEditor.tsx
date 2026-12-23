@@ -12,6 +12,7 @@ import type {
   AdvancedBlockingConfig,
   AdvancedBlockingUrlEntry,
 } from "../../types/advancedBlocking";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import { AppInput, AppTextarea } from "../common/AppInput";
 
 interface ListSourceEditorProps {
@@ -147,13 +148,13 @@ export function ListSourceEditor({
   const hasInitializedRef = useRef(false);
 
   // Update draft config when incoming config changes
-  useEffect(() => {
+  useAdjustOnChange(config, () => {
     if (config) {
       setDraftConfig(cloneConfig(config));
     } else {
       setDraftConfig(undefined);
     }
-  }, [config, cloneConfig]);
+  });
 
   // Check if draft differs from original
   const isDirty = useMemo(() => {

@@ -95,6 +95,7 @@ import {
 import { planDomainGroupBindings } from "../utils/domain-group-bindings";
 import "./ConfigurationPage.css";
 import { AppInput } from "../components/common/AppInput";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 
 type TabMode =
   | "domain-management"
@@ -264,6 +265,40 @@ function normalizeImportData(
 const pairKey = (name: string, action: string) =>
   `${name.toLowerCase()}||${action}`;
 
+const LayeredIcon: React.FC<{
+  backgroundIcon: IconDefinition;
+  foregroundIcon: IconDefinition;
+  bgColor: string;
+  fgColor: string;
+  bgFontSize?: string;
+  fgFontSize?: string;
+}> = ({
+  backgroundIcon,
+  foregroundIcon,
+  bgColor,
+  fgColor,
+  bgFontSize,
+  fgFontSize,
+}) => (
+  <div
+    style={{
+      position: "relative",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+    }}
+  >
+    <FontAwesomeIcon
+      icon={backgroundIcon}
+      style={{ color: bgColor, fontSize: bgFontSize }}
+    />
+    <FontAwesomeIcon
+      icon={foregroundIcon}
+      style={{ position: "absolute", color: fgColor, fontSize: fgFontSize }}
+    />
+  </div>
+);
+
 export function ConfigurationPage() {
   const { pushToast } = useToast();
 
@@ -404,7 +439,6 @@ export function ConfigurationPage() {
     hasUnsavedRawJsoncChanges;
 
   // Track sync summary for badge display
-  const [syncChangeCount, setSyncChangeCount] = useState(0);
   const [nodesConfigLoadError, setNodesConfigLoadError] = useState<
     string | undefined
   >();
@@ -447,19 +481,59 @@ export function ConfigurationPage() {
     }
   }, [selectedNodeId, loadAdvancedBlockingRawConfig]);
 
+  useAdjustOnChange(
+    `${selectedBlockingMethod}:${selectedNodeId}:${activeTab}`,
+    () => {
+      if (
+        selectedBlockingMethod === "advanced" &&
+        selectedNodeId &&
+        (activeTab === "domain-management" || activeTab === "raw-jsonc")
+      ) {
+        setAdvancedBlockingRawLoading(true);
+        setAdvancedBlockingRawError(undefined);
+      }
+    },
+  );
+
   useEffect(() => {
     if (
-      selectedBlockingMethod === "advanced" &&
-      selectedNodeId &&
-      (activeTab === "domain-management" || activeTab === "raw-jsonc")
+      selectedBlockingMethod !== "advanced" ||
+      !selectedNodeId ||
+      (activeTab !== "domain-management" && activeTab !== "raw-jsonc")
     ) {
-      void refreshAdvancedBlockingRaw();
+      return;
     }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const raw = await loadAdvancedBlockingRawConfig(selectedNodeId);
+        if (!cancelled) {
+          setAdvancedBlockingRaw(raw);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setAdvancedBlockingRaw(undefined);
+        setAdvancedBlockingRawError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load Advanced Blocking JSONC.",
+        );
+      } finally {
+        if (!cancelled) {
+          setAdvancedBlockingRawLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     activeTab,
     selectedBlockingMethod,
     selectedNodeId,
-    refreshAdvancedBlockingRaw,
+    loadAdvancedBlockingRawConfig,
   ]);
 
   const selectedBuiltInSnapshot = builtInNodes.find(
@@ -746,41 +820,6 @@ export function ConfigurationPage() {
     groups: string[];
   } | null>(null);
 
-  // Domain Management tab: Custom layered icon
-  const LayeredIcon: React.FC<{
-    backgroundIcon: IconDefinition;
-    foregroundIcon: IconDefinition;
-    bgColor: string;
-    fgColor: string;
-    bgFontSize?: string;
-    fgFontSize?: string;
-  }> = ({
-    backgroundIcon,
-    foregroundIcon,
-    bgColor,
-    fgColor,
-    bgFontSize,
-    fgFontSize,
-  }) => (
-    <div
-      style={{
-        position: "relative",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <FontAwesomeIcon
-        icon={backgroundIcon}
-        style={{ color: bgColor, fontSize: bgFontSize }}
-      />
-      <FontAwesomeIcon
-        icon={foregroundIcon}
-        style={{ position: "absolute", color: fgColor, fontSize: fgFontSize }}
-      />
-    </div>
-  );
-
   // Dragging state - track what's being dragged
   const [draggedDomain, setDraggedDomain] = useState<string | null>(null);
   const [dragSourceGroup, setDragSourceGroup] = useState<string | null>(null);
@@ -813,11 +852,14 @@ export function ConfigurationPage() {
   }, []);
 
   // Auto-select Primary node if clustering is enabled
-  useEffect(() => {
-    if (isClusterEnabled && primary && !selectedNodeId) {
-      setSelectedNodeId(primary.id);
-    }
-  }, [isClusterEnabled, primary, selectedNodeId]);
+  useAdjustOnChange(
+    `${isClusterEnabled}:${primary?.id ?? ""}:${selectedNodeId}`,
+    () => {
+      if (isClusterEnabled && primary && !selectedNodeId) {
+        setSelectedNodeId(primary.id);
+      }
+    },
+  );
 
   // Load blocking status on mount to detect conflicts
   useEffect(() => {
@@ -1360,27 +1402,116 @@ export function ConfigurationPage() {
     })();
   }, [selectedBlockingMethod, loadDomainGroupsStatus]);
 
-  useEffect(() => {
+  useAdjustOnChange(`${activeTab}:${isDomainGroupsTabVisible}`, () => {
     if (activeTab === "domain-groups" && !isDomainGroupsTabVisible) {
       setActiveTab("domain-management");
     }
-  }, [activeTab, isDomainGroupsTabVisible]);
+  });
+
+  useAdjustOnChange(
+    `${selectedBlockingMethod}:${activeTab}`,
+    () => {
+      if (
+        selectedBlockingMethod === "advanced" &&
+        (activeTab === "domain-groups" || activeTab === "domain-management")
+      ) {
+        setDomainGroupsLoading(true);
+        setDomainGroupsError(null);
+      }
+    },
+  );
 
   useEffect(() => {
     if (
-      selectedBlockingMethod === "advanced" &&
-      (activeTab === "domain-groups" || activeTab === "domain-management")
+      selectedBlockingMethod !== "advanced" ||
+      (activeTab !== "domain-groups" && activeTab !== "domain-management")
     ) {
-      void loadDomainGroupsData();
+      return;
     }
-  }, [activeTab, loadDomainGroupsData, selectedBlockingMethod]);
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const status = await loadDomainGroupsStatus();
+        if (cancelled) return;
+        setDomainGroupsStatus(status);
+
+        if (!status.enabled || !status.ready) {
+          setDomainGroupsList([]);
+          setSelectedDomainGroup(null);
+          setDomainGroupPreview(null);
+          return;
+        }
+
+        const [groups, preview] = await Promise.all([
+          listDomainGroups(),
+          getDomainGroupMaterializationPreview(),
+        ]);
+        if (cancelled) return;
+        setDomainGroupsList(groups);
+        setDomainGroupPreview(preview);
+
+        if (groups.length === 0) {
+          setSelectedDomainGroupId(null);
+          setSelectedDomainGroup(null);
+          return;
+        }
+
+        const preferredId =
+          (
+            selectedDomainGroupId &&
+            groups.some((g) => g.id === selectedDomainGroupId)
+          ) ?
+            selectedDomainGroupId
+          : groups[0]?.id;
+
+        if (!preferredId) {
+          setSelectedDomainGroupId(null);
+          setSelectedDomainGroup(null);
+          return;
+        }
+
+        setSelectedDomainGroupId(preferredId);
+        const details = await getDomainGroup(preferredId);
+        if (cancelled) return;
+        setSelectedDomainGroup(details);
+        setEditDomainGroupName(details.name);
+        setEditDomainGroupDescription(details.description ?? "");
+      } catch (error) {
+        if (cancelled) return;
+        setDomainGroupsError(getErrorMessage(error));
+      } finally {
+        if (!cancelled) {
+          setDomainGroupsLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTab,
+    getDomainGroup,
+    getDomainGroupMaterializationPreview,
+    getErrorMessage,
+    listDomainGroups,
+    loadDomainGroupsStatus,
+    selectedBlockingMethod,
+    selectedDomainGroupId,
+  ]);
 
   // Pull-to-refresh functionality
   const handlePullToRefresh = useCallback(async () => {
     await Promise.all([reloadAdvancedBlocking(), reloadBlockingStatus()]);
   }, [reloadAdvancedBlocking, reloadBlockingStatus]);
 
-  const pullToRefresh = usePullToRefresh({
+  const {
+    containerRef,
+    isRefreshing,
+    pullDistance,
+    threshold,
+  } = usePullToRefresh({
     onRefresh: handlePullToRefresh,
     threshold: 80,
     disabled: false,
@@ -1409,18 +1540,18 @@ export function ConfigurationPage() {
   }, []);
 
   // Clear the banner once nodes are loaded successfully.
-  useEffect(() => {
+  useAdjustOnChange(`${nodes.length}:${nodesConfigLoadError ?? ""}`, () => {
     if (nodes.length > 0 && nodesConfigLoadError) {
       setNodesConfigLoadError(undefined);
     }
-  }, [nodes.length, nodesConfigLoadError]);
+  });
 
   // Auto-switch away from Sync tab if clustering is enabled
-  useEffect(() => {
+  useAdjustOnChange(`${isClusterEnabled}:${activeTab}`, () => {
     if (isClusterEnabled && activeTab === "sync") {
       setActiveTab("group-management");
     }
-  }, [isClusterEnabled, activeTab]);
+  });
 
   // Auto-load Advanced Blocking data on mount
   useEffect(() => {
@@ -1442,62 +1573,61 @@ export function ConfigurationPage() {
   }, [activeTab, reloadAdvancedBlocking]);
 
   // Update selectedNodeId when advancedBlocking data loads OR when nodes change
-  useEffect(() => {
-    if (!selectedNodeId) {
-      // If clustering is enabled, prefer Primary node
-      if (isClusterEnabled && primary) {
-        setSelectedNodeId(primary.id);
-      } else if (advancedBlocking?.nodes?.length) {
-        const firstNodeWithConfig = advancedBlocking.nodes.find(
-          (n) => n.config,
-        );
-        const nodeId =
-          firstNodeWithConfig?.nodeId ??
-          advancedBlocking.nodes[0]?.nodeId ??
-          "";
-        setSelectedNodeId(nodeId);
-      } else if (nodes.length > 0) {
-        // Fallback to nodes list for built-in blocking mode
-        setSelectedNodeId(nodes[0].id);
+  useAdjustOnChange(
+    `${selectedNodeId}:${isClusterEnabled}:${primary?.id ?? ""}:${advancedBlocking?.nodes?.map((n) => n.nodeId).join(",") ?? ""}:${nodes.map((n) => n.id).join(",")}`,
+    () => {
+      if (!selectedNodeId) {
+        // If clustering is enabled, prefer Primary node
+        if (isClusterEnabled && primary) {
+          setSelectedNodeId(primary.id);
+        } else if (advancedBlocking?.nodes?.length) {
+          const firstNodeWithConfig = advancedBlocking.nodes.find(
+            (n) => n.config,
+          );
+          const nodeId =
+            firstNodeWithConfig?.nodeId ??
+            advancedBlocking.nodes[0]?.nodeId ??
+            "";
+          setSelectedNodeId(nodeId);
+        } else if (nodes.length > 0) {
+          // Fallback to nodes list for built-in blocking mode
+          setSelectedNodeId(nodes[0].id);
+        }
       }
-    }
-  }, [advancedBlocking, nodes, selectedNodeId, isClusterEnabled, primary]);
+    },
+  );
 
   // Reset built-in count overrides when switching nodes
-  useEffect(() => {
+  useAdjustOnChange(selectedNodeId, () => {
     setBuiltInCountsOverride(null);
-  }, [selectedNodeId]);
+  });
 
-  useEffect(() => {
-    const nodesForMethod =
-      selectedBlockingMethod === "built-in" ? builtInNodes : availableNodes;
-    if (nodesForMethod.length === 0) {
-      return;
-    }
-
-    if (nodesForMethod.some((node) => node.nodeId === selectedNodeId)) {
-      return;
-    }
-
-    if (isClusterEnabled && primary) {
-      const primaryNodeAvailable = nodesForMethod.some(
-        (node) => node.nodeId === primary.id,
-      );
-      if (primaryNodeAvailable) {
-        setSelectedNodeId(primary.id);
+  useAdjustOnChange(
+    `${selectedBlockingMethod}:${selectedNodeId}:${isClusterEnabled}:${primary?.id ?? ""}:${(selectedBlockingMethod === "built-in" ? builtInNodes : availableNodes).map((node) => node.nodeId).join(",")}`,
+    () => {
+      const nodesForMethod =
+        selectedBlockingMethod === "built-in" ? builtInNodes : availableNodes;
+      if (nodesForMethod.length === 0) {
         return;
       }
-    }
 
-    setSelectedNodeId(nodesForMethod[0].nodeId);
-  }, [
-    availableNodes,
-    builtInNodes,
-    selectedBlockingMethod,
-    selectedNodeId,
-    isClusterEnabled,
-    primary,
-  ]);
+      if (nodesForMethod.some((node) => node.nodeId === selectedNodeId)) {
+        return;
+      }
+
+      if (isClusterEnabled && primary) {
+        const primaryNodeAvailable = nodesForMethod.some(
+          (node) => node.nodeId === primary.id,
+        );
+        if (primaryNodeAvailable) {
+          setSelectedNodeId(primary.id);
+          return;
+        }
+      }
+
+      setSelectedNodeId(nodesForMethod[0].nodeId);
+    },
+  );
 
   // Determine which nodes are missing Advanced Blocking app
   const missingNodes = useMemo(
@@ -1527,17 +1657,15 @@ export function ConfigurationPage() {
     missingNodes.length > 0 && missingNodes.length < nodes.length;
 
   // Calculate sync summary for badge (runs regardless of active tab)
-  useEffect(() => {
+  const syncChangeCount = useMemo(() => {
     if (!advancedBlocking?.nodes || advancedBlocking.nodes.length < 2) {
-      setSyncChangeCount(0);
-      return;
+      return 0;
     }
 
     // Use first two nodes with valid configs for comparison
     const nodesWithConfig = advancedBlocking.nodes.filter((n) => n.config);
     if (nodesWithConfig.length < 2) {
-      setSyncChangeCount(0);
-      return;
+      return 0;
     }
 
     const [node1, node2] = nodesWithConfig;
@@ -1678,9 +1806,7 @@ export function ConfigurationPage() {
       configDiffsCount++;
     }
 
-    setSyncChangeCount(
-      differentCount + onlyNode1Count + onlyNode2Count + configDiffsCount,
-    );
+    return differentCount + onlyNode1Count + onlyNode2Count + configDiffsCount;
   }, [advancedBlocking]);
 
   // Warn user before leaving page if there are unsaved changes
@@ -1726,14 +1852,17 @@ export function ConfigurationPage() {
   );
 
   // Initialize testStagedConfig when selectedNodeConfig changes
-  useEffect(() => {
-    if (selectedNodeConfig && activeTab === "domain-management") {
-      setTestStagedConfig(JSON.parse(JSON.stringify(selectedNodeConfig)));
-      setHasUnsavedDomainChanges(false);
-      setTestPendingChanges([]);
-      setStagedCommentChanges([]);
-    }
-  }, [selectedNodeConfig, selectedNodeId, activeTab]);
+  useAdjustOnChange(
+    selectedNodeConfig,
+    () => {
+      if (selectedNodeConfig && activeTab === "domain-management") {
+        setTestStagedConfig(JSON.parse(JSON.stringify(selectedNodeConfig)));
+        setHasUnsavedDomainChanges(false);
+        setTestPendingChanges([]);
+        setStagedCommentChanges([]);
+      }
+    },
+  );
 
   // Handle tab switching with unsaved changes warning
   const handleTabChange = useCallback(
@@ -2120,25 +2249,25 @@ export function ConfigurationPage() {
   };
 
   // Load groups when selectedNodeConfig changes
-  useEffect(() => {
+  useAdjustOnChange(selectedNodeConfig, () => {
     if (selectedNodeConfig?.groups) {
       setGroups(selectedNodeConfig.groups.map((g) => g.name));
     }
-  }, [selectedNodeConfig]);
+  });
 
   // Clear search results when the search input is emptied
-  useEffect(() => {
+  useAdjustOnChange(searchInput, () => {
     if (!searchInput.trim()) {
       setSearchedDomain(null);
       setDomainExists(false);
       setDomainInGroups([]);
       setDomainMatchDetails([]);
     }
-  }, [searchInput]);
+  });
 
   // Clear search results when switching to a regex domain type — the API check
   // doesn't apply to regex patterns, so any previous result would be misleading
-  useEffect(() => {
+  useAdjustOnChange(activeDomainType, () => {
     if (
       activeDomainType === "blockedRegex" ||
       activeDomainType === "allowedRegex"
@@ -2148,7 +2277,7 @@ export function ConfigurationPage() {
       setDomainInGroups([]);
       setDomainMatchDetails([]);
     }
-  }, [activeDomainType]);
+  });
 
   // Live search: debounced lookup on every keystroke
   useEffect(() => {
@@ -2161,43 +2290,46 @@ export function ConfigurationPage() {
 
   // Refresh domain match details when staged config changes (for domain-management tab live updates after drag-and-drop)
   // Only update if we have a searched domain AND the config was modified (not from fresh search)
-  useEffect(() => {
-    if (
-      activeTab === "domain-management" &&
-      searchedDomain &&
-      testStagedConfig
-    ) {
-      // Re-check the domain against the updated staged config to reflect drag-and-drop changes
-      const config = testStagedConfig;
-      const groups = config.groups || [];
-      const foundIn: ManualDomainMatchDetail[] = [];
+  useAdjustOnChange(
+    testStagedConfig,
+    () => {
+      if (
+        activeTab === "domain-management" &&
+        searchedDomain &&
+        testStagedConfig
+      ) {
+        // Re-check the domain against the updated staged config to reflect drag-and-drop changes
+        const config = testStagedConfig;
+        const groups = config.groups || [];
+        const foundIn: ManualDomainMatchDetail[] = [];
 
-      // Check manual-blocked and manual-allowed entries
-      groups.forEach((group) => {
-        if (group.blocked?.includes(searchedDomain)) {
-          foundIn.push({
-            type: "manual-blocked",
-            source: "manual",
-            groupName: group.name,
-          });
-        }
-        if (group.allowed?.includes(searchedDomain)) {
-          foundIn.push({
-            type: "manual-allowed",
-            source: "manual",
-            groupName: group.name,
-          });
-        }
-      });
+        // Check manual-blocked and manual-allowed entries
+        groups.forEach((group) => {
+          if (group.blocked?.includes(searchedDomain)) {
+            foundIn.push({
+              type: "manual-blocked",
+              source: "manual",
+              groupName: group.name,
+            });
+          }
+          if (group.allowed?.includes(searchedDomain)) {
+            foundIn.push({
+              type: "manual-allowed",
+              source: "manual",
+              groupName: group.name,
+            });
+          }
+        });
 
-      // Only update if the domain is manually placed in a group; otherwise preserve the full API results
-      if (foundIn.length > 0) {
-        setDomainMatchDetails(foundIn);
-        const allGroups = [...new Set(foundIn.map((item) => item.groupName))];
-        setDomainInGroups(allGroups);
+        // Only update if the domain is manually placed in a group; otherwise preserve the full API results
+        if (foundIn.length > 0) {
+          setDomainMatchDetails(foundIn);
+          const allGroups = [...new Set(foundIn.map((item) => item.groupName))];
+          setDomainInGroups(allGroups);
+        }
       }
-    }
-  }, [testStagedConfig, activeTab, searchedDomain]);
+    },
+  );
 
   // Get all unique domains across all groups for the active domain type
   const allDomainsForType = useMemo(() => {
@@ -2723,9 +2855,9 @@ export function ConfigurationPage() {
   return (
     <>
       <PullToRefreshIndicator
-        pullDistance={pullToRefresh.pullDistance}
-        threshold={pullToRefresh.threshold}
-        isRefreshing={pullToRefresh.isRefreshing}
+        pullDistance={pullDistance}
+        threshold={threshold}
+        isRefreshing={isRefreshing}
       />
 
       <button
@@ -2743,7 +2875,7 @@ export function ConfigurationPage() {
         DNS Filtering History
       </button>
 
-      <section ref={pullToRefresh.containerRef} className="configuration">
+      <section ref={containerRef} className="configuration">
         <header className="configuration__header">
           <div>
             <h1>DNS Filtering</h1>
