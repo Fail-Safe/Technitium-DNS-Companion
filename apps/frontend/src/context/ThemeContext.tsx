@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ResolvedTheme, Theme } from "./theme-context";
 import { STORAGE_KEY, ThemeContext } from "./theme-context";
 
@@ -11,6 +11,21 @@ function getSystemTheme(): ResolvedTheme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ?
       "dark"
     : "light";
+}
+
+function subscribeToSystemTheme(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined" || !window.matchMedia) {
+    return () => undefined;
+  }
+
+  const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  if (mediaQuery.addEventListener) {
+    mediaQuery.addEventListener("change", onStoreChange);
+    return () => mediaQuery.removeEventListener("change", onStoreChange);
+  }
+
+  mediaQuery.addListener(onStoreChange);
+  return () => mediaQuery.removeListener(onStoreChange);
 }
 
 function getInitialTheme(): Theme {
@@ -26,8 +41,11 @@ function getInitialTheme(): Theme {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme);
-  const [resolvedTheme, setResolvedTheme] =
-    useState<ResolvedTheme>(getSystemTheme);
+  const resolvedTheme = useSyncExternalStore(
+    subscribeToSystemTheme,
+    getSystemTheme,
+    () => "light" as const,
+  );
   const transitionTimerRef = useRef<number | null>(null);
 
   const appliedTheme = useMemo(
@@ -51,28 +69,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.setAttribute("data-theme", appliedTheme);
     localStorage.setItem(STORAGE_KEY, theme);
   }, [appliedTheme, theme]);
-
-  useEffect(() => {
-    // Listen for system theme changes
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-
-    const handleChange = (e: MediaQueryListEvent) => {
-      setResolvedTheme(e.matches ? "dark" : "light");
-    };
-
-    setResolvedTheme(mediaQuery.matches ? "dark" : "light");
-
-    // Modern browsers
-    if (mediaQuery.addEventListener) {
-      mediaQuery.addEventListener("change", handleChange);
-      return () => mediaQuery.removeEventListener("change", handleChange);
-    }
-    // Fallback for older browsers
-    else if (mediaQuery.addListener) {
-      mediaQuery.addListener(handleChange);
-      return () => mediaQuery.removeListener(handleChange);
-    }
-  }, []);
 
   useEffect(() => {
     return () => {

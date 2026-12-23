@@ -19,6 +19,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -29,6 +30,7 @@ import { GroupCredentialStatusBanner } from "../components/common/GroupCredentia
 import { apiFetch, apiFetchStatus } from "../config";
 import { useTechnitiumState } from "../context/useTechnitiumState";
 import { useToast } from "../context/useToast";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import type { DomainGroup } from "../types/domainGroups";
 import type {
   DnsSchedule,
@@ -1625,13 +1627,13 @@ function TemporaryOverrideForm({
     "subject" | "body" | null
   >(null);
 
-  useEffect(() => {
+  useAdjustOnChange(draft.domainEntries, () => {
     setDomainEntriesText(draft.domainEntries.join("\n"));
-  }, [draft.domainEntries]);
+  });
 
-  useEffect(() => {
+  useAdjustOnChange(draft.notifyEmails, () => {
     setEmailText(draft.notifyEmails.join("\n"));
-  }, [draft.notifyEmails]);
+  });
 
   const insertTokenIntoField = useCallback(
     (field: "subject" | "body", token: string, dropTarget?: HTMLElement) => {
@@ -2218,15 +2220,11 @@ export function AutomationPage() {
     await reloadAdvancedBlocking();
   }, [advancedBlocking, loadingAdvancedBlocking, reloadAdvancedBlocking]);
 
-  const [availableAbGroups, setAvailableAbGroups] = useState<string[]>([]);
-
-  useEffect(() => {
+  const availableAbGroups = useMemo(() => {
     if (!isAdvancedBlockingActive) {
-      setAvailableAbGroups([]);
-      return;
+      return [];
     }
-    void ensureAdvancedBlockingLoaded();
-    const names = [
+    return [
       ...new Set(
         (advancedBlocking?.nodes ?? [])
           .flatMap((n) => n.config?.groups ?? [])
@@ -2234,8 +2232,14 @@ export function AutomationPage() {
           .filter(Boolean),
       ),
     ].sort();
-    setAvailableAbGroups(names);
-  }, [isAdvancedBlockingActive, advancedBlocking, ensureAdvancedBlockingLoaded]);
+  }, [advancedBlocking, isAdvancedBlockingActive]);
+
+  useEffect(() => {
+    if (!isAdvancedBlockingActive) {
+      return;
+    }
+    void ensureAdvancedBlockingLoaded();
+  }, [isAdvancedBlockingActive, ensureAdvancedBlockingLoaded]);
 
   // Domain Groups (for schedule form)
   const [availableDomainGroups, setAvailableDomainGroups] = useState<DomainGroup[]>([]);
@@ -2371,11 +2375,64 @@ export function AutomationPage() {
   // before loadAll() is called again, preventing infinite loading state.
   useEffect(() => {
     mountedRef.current = true;
-    void loadAll();
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [
+          tokenRes,
+          storageRes,
+          evalRes,
+          schedulesRes,
+          overridesRes,
+          stateRes,
+          dgRes,
+          smtpRes,
+        ] = await Promise.all([
+          apiFetchStatus("/nodes/dns-schedules/token/status"),
+          apiFetchStatus("/nodes/dns-schedules/storage/status"),
+          apiFetchStatus("/nodes/dns-schedules/evaluator/status"),
+          apiFetch("/nodes/dns-schedules/rules"),
+          apiFetch("/nodes/dns-overrides/temporary"),
+          apiFetchStatus("/nodes/dns-schedules/state"),
+          apiFetch("/domain-groups"),
+          apiFetchStatus("/nodes/log-alerts/smtp/status"),
+        ]);
+        if (cancelled || !mountedRef.current) return;
+        if (tokenRes.ok)
+          setTokenStatus((await tokenRes.json()) as DnsScheduleTokenStatus);
+        if (storageRes.ok)
+          setStorageStatus(
+            (await storageRes.json()) as DnsSchedulesStorageStatus,
+          );
+        if (evalRes.ok)
+          setEvaluatorStatus(
+            (await evalRes.json()) as DnsScheduleEvaluatorStatus,
+          );
+        if (schedulesRes.ok)
+          setSchedules((await schedulesRes.json()) as DnsSchedule[]);
+        if (overridesRes.ok)
+          setTemporaryOverrides(
+            (await overridesRes.json()) as DnsTemporaryOverride[],
+          );
+        if (stateRes.ok)
+          setAppliedState((await stateRes.json()) as DnsScheduleStateEntry[]);
+        if (dgRes.ok)
+          setAvailableDomainGroups((await dgRes.json()) as DomainGroup[]);
+        if (smtpRes.ok)
+          setSmtpStatus((await smtpRes.json()) as LogAlertsSmtpStatus);
+      } catch (e) {
+        if (cancelled || !mountedRef.current) return;
+        const msg = e instanceof Error ? e.message : "Failed to load schedules.";
+        setError(msg);
+      } finally {
+        if (!cancelled && mountedRef.current) setLoading(false);
+      }
+    })();
     return () => {
+      cancelled = true;
       mountedRef.current = false;
     };
-  }, [loadAll]);
+  }, []);
 
   const [revalidatingToken, setRevalidatingToken] = useState(false);
 

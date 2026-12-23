@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import type { AdvancedBlockingRawConfig } from "../../types/advancedBlocking";
 
 interface AdvancedBlockingJsoncEditorProps {
@@ -26,11 +27,11 @@ export function AdvancedBlockingJsoncEditor({
   const [saveError, setSaveError] = useState<string>();
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
+  useAdjustOnChange(config, () => {
     setDraft(config?.rawConfig ?? "");
     setSaveError(undefined);
     setSaved(false);
-  }, [config]);
+  });
 
   const dirty = Boolean(config && draft !== config.rawConfig);
 

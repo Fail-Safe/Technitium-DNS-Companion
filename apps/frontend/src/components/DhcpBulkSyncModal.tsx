@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import type { DhcpBulkSyncRequest } from "../types/dhcp";
 import "./DhcpBulkSyncModal.css";
 
@@ -26,16 +27,20 @@ export const DhcpBulkSyncModal: React.FC<DhcpBulkSyncModalProps> = ({
     useState<boolean>(true);
 
   // Reset form when modal opens
-  useEffect(() => {
-    if (isOpen) {
+  useAdjustOnChange(
+    `${isOpen}:${availableNodes.map((node) => node.id).join(",")}:${selectedNode.id}`,
+    () => {
+      if (!isOpen) {
+        return;
+      }
       // Default to first node as source if available
       if (availableNodes.length > 0) {
         setSourceNodeId(availableNodes[0].id);
       }
       setEnableOnTarget(false);
       setPreserveOfferDelayTime(true);
-    }
-  }, [isOpen, availableNodes, selectedNode.id]);
+    },
+  );
 
   // Validation
   const canConfirm =

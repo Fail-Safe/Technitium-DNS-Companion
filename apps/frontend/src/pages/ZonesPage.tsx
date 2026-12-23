@@ -13,6 +13,7 @@ import { apiFetch } from "../config";
 import { useTechnitiumState } from "../context/useTechnitiumState";
 import { useToast } from "../context/useToast";
 import { useIsClusterEnabled, usePrimaryNode } from "../hooks/usePrimaryNode";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import type {
   SplitHorizonPtrApplyResponse,
@@ -706,7 +707,7 @@ export function ZonesPage() {
   const [overview, setOverview] = useState<
     TechnitiumCombinedZoneOverview | undefined
   >();
-  const [loadState, setLoadState] = useState<LoadState>("idle");
+  const [loadState, setLoadState] = useState<LoadState>("loading");
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
   const [filter, setFilter] = useState<ZoneFilter>("different");
   const [searchQuery, setSearchQuery] = useState("");
@@ -887,18 +888,24 @@ export function ZonesPage() {
     ptrAdoptExistingPtrRecords,
   ]);
 
-  useEffect(() => {
+  useAdjustOnChange(nodes?.length ?? 0, () => {
     if (!nodes || nodes.length === 0) {
       setPtrSourceZoneCandidates([]);
       setPtrSourceZoneCandidatesState("idle");
       setSplitHorizonInstalled(false);
       return;
     }
+    setPtrSourceZoneCandidatesState("loading");
+  });
+
+  useEffect(() => {
+    if (!nodes || nodes.length === 0) {
+      return;
+    }
 
     let cancelled = false;
 
     const load = async () => {
-      setPtrSourceZoneCandidatesState("loading");
       try {
         const response = await apiFetch("/split-horizon/ptr/source-zones", {
           method: "GET",
@@ -931,11 +938,11 @@ export function ZonesPage() {
     };
   }, [nodes]);
 
-  useEffect(() => {
+  useAdjustOnChange(`${splitHorizonInstalled}:${activeZonesTab}`, () => {
     if (!splitHorizonInstalled && activeZonesTab === "split-horizon") {
       setActiveZonesTab("zones");
     }
-  }, [activeZonesTab, splitHorizonInstalled]);
+  });
 
   useEffect(() => {
     try {
@@ -976,6 +983,7 @@ export function ZonesPage() {
     [loadCombinedZones, pushToast],
   );
 
+
   // Pull-to-refresh functionality
   const handlePullToRefresh = useCallback(async () => {
     await fetchOverview("refresh");
@@ -993,8 +1001,31 @@ export function ZonesPage() {
   });
 
   useEffect(() => {
-    void fetchOverview("initial");
-  }, [fetchOverview]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await loadCombinedZones();
+        if (cancelled) return;
+        setOverview(data);
+
+        if (data.zones.every((zone) => zone.status === "in-sync")) {
+          setFilter("all");
+        }
+
+        setLoadState("idle");
+      } catch (error) {
+        if (cancelled) return;
+        const message =
+          error instanceof Error ? error.message : "Failed to load zones.";
+        setErrorMessage(message);
+        pushToast({ message, tone: "error" });
+        setLoadState("error");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadCombinedZones, pushToast]);
 
   const summary: ZoneSummary = useMemo(() => {
     if (!overview) {

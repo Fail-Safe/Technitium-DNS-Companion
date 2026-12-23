@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useToast } from "../../context/useToast";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import type {
     DhcpSnapshot,
     DhcpSnapshotMetadata,
@@ -135,21 +136,49 @@ export const DhcpSnapshotDrawer: React.FC<DhcpSnapshotDrawerProps> = ({
     }
   }, [listSnapshots, nodeId, pushToast]);
 
-  useEffect(() => {
+  useAdjustOnChange(`${isOpen}:${nodeId ?? ""}`, () => {
     if (isOpen && nodeId) {
-      refresh();
+      setLoading(true);
+      setError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, nodeId]);
+  });
 
   useEffect(() => {
+    if (!isOpen || !nodeId) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await listSnapshots(nodeId);
+        if (cancelled) return;
+        setSnapshots(data);
+        setRefreshedAt(new Date().toISOString());
+      } catch (err) {
+        if (cancelled) return;
+        const message =
+          err instanceof Error ? err.message : "Failed to load snapshots.";
+        setError(message);
+        pushToast({ message, tone: "error", timeout: 6000 });
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, nodeId, listSnapshots, pushToast]);
+
+  useAdjustOnChange(nodeId, () => {
     setViewSnapshotId(null);
     setViewError(null);
     setViewLoading(false);
     setDeleteDialogSnapshotId(null);
     setNoteEditingId(null);
     setNoteDraft("");
-  }, [nodeId]);
+  });
 
   const handleCreateSnapshot = async () => {
     if (!nodeId) return;

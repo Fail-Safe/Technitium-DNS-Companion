@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useAdjustOnChange } from '../../hooks/useAdjustOnChange';
 import type { MigrationDnsOverride } from '../../types/migrationPreview';
 import { AppInput, AppTextarea } from '../common/AppInput';
 
@@ -27,7 +28,7 @@ export function DnsOverridesEditor({ overrides, onSave }: DnsOverridesEditorProp
     const [saving, setSaving] = useState(false);
     const [errorsById, setErrorsById] = useState<Record<string, FieldErrors>>({});
 
-    useEffect(() => {
+    useAdjustOnChange(overrides, () => {
         const nextDrafts = mapToDrafts(overrides);
         setDrafts(nextDrafts);
         setBaseline(serializeOverrides(overrides));
@@ -35,7 +36,7 @@ export function DnsOverridesEditor({ overrides, onSave }: DnsOverridesEditorProp
             setActiveId(nextDrafts[0]?.internalId ?? null);
         }
         setErrorsById({});
-    }, [overrides, activeId]);
+    });
 
     const activeOverride = drafts.find((item) => item.internalId === activeId) ?? null;
     const activeErrors = activeId ? errorsById[activeId] ?? {} : {};

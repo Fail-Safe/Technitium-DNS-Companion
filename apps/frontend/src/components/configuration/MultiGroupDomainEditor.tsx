@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useAdjustOnChange } from '../../hooks/useAdjustOnChange';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCheck, faBan, faPlus, faMinus, faPencil } from '@fortawesome/free-solid-svg-icons';
 import type { AdvancedBlockingConfig } from '../../types/advancedBlocking';
@@ -64,11 +65,11 @@ export function MultiGroupDomainEditor({
     );
 
     // Sync draft when config prop changes
-    useEffect(() => {
+    useAdjustOnChange(config, () => {
         if (config) {
             setDraftConfig(cloneConfig(config));
         }
-    }, [config, cloneConfig]);
+    });
 
     // Track if draft differs from original config
     const isDirty = useMemo(() => {

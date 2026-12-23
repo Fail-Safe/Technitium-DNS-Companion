@@ -11,6 +11,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTechnitiumState } from "../context/useTechnitiumState";
+import { useAdjustOnChange } from "../hooks/useAdjustOnChange";
 import { useToast } from "../context/useToast";
 import type {
   DhcpDnsSyncApplyResponse,
@@ -63,11 +64,14 @@ export function DhcpDnsSyncPage() {
 
   const primaryNode = nodes.find((node) => node.isPrimary) ?? nodes[0];
 
-  useEffect(() => {
-    if (!sourceNodeId && nodes.length > 0) {
-      setSourceNodeId(nodes[0].id);
-    }
-  }, [nodes, sourceNodeId]);
+  useAdjustOnChange(
+    `${sourceNodeId}:${nodes.map((node) => node.id).join(",")}`,
+    () => {
+      if (!sourceNodeId && nodes.length > 0) {
+        setSourceNodeId(nodes[0].id);
+      }
+    },
+  );
 
   useEffect(() => {
     let active = true;
@@ -91,16 +95,23 @@ export function DhcpDnsSyncPage() {
     };
   }, [loadDhcpDnsSyncDefaults, pushToast]);
 
-  useEffect(() => {
+  useAdjustOnChange(sourceNodeId, () => {
     if (!sourceNodeId) {
       setScopes([]);
       setSelectedScopeNames(new Set());
+      setLoadingScopes(false);
+      return;
+    }
+    setLoadingScopes(true);
+    setError(null);
+  });
+
+  useEffect(() => {
+    if (!sourceNodeId) {
       return;
     }
 
     let active = true;
-    setLoadingScopes(true);
-    setError(null);
     void loadDhcpScopes(sourceNodeId)
       .then((envelope) => {
         if (!active) return;

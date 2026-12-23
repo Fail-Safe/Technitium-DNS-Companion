@@ -4,8 +4,9 @@ import {
   faTrash,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { TechnitiumNode } from "../../context/TechnitiumContext";
+import { useAdjustOnChange } from "../../hooks/useAdjustOnChange";
 import type {
   AdvancedBlockingConfig,
   AdvancedBlockingGroupSettingsDiff,
@@ -680,34 +681,28 @@ export function ConfigurationSyncView({
     [nodes],
   );
 
-  // Auto-select nodes when data loads. This is a synchronous effect: it runs
-  // after the render that first receives `availableNodes`, so the auto-selected
-  // values are in place before the user can interact. (Previously this ran
-  // inside `useMemo`, which set state during render — an anti-pattern that
-  // react-hooks 7 flags as set-state-in-render / void-use-memo.)
-  useEffect(() => {
-    if (availableNodes.length < 2) {
-      return;
-    }
-    // For 1:1 mode
-    if (!sourceNodeId && !targetNodeId) {
-      setSourceNodeId(availableNodes[0].nodeId);
-      setTargetNodeId(availableNodes[1].nodeId);
-    }
-    // For primary-secondaries mode
-    if (!primaryNodeId && secondaryNodeIds.size === 0) {
-      setPrimaryNodeId(availableNodes[0].nodeId);
-      // Auto-select other nodes as secondaries
-      const otherNodes = availableNodes.slice(1).map((n) => n.nodeId);
-      setSecondaryNodeIds(new Set(otherNodes));
-    }
-  }, [
-    availableNodes,
-    sourceNodeId,
-    targetNodeId,
-    primaryNodeId,
-    secondaryNodeIds.size,
-  ]);
+  // Auto-select nodes when data loads. Adjust during render so the selected
+  // values are in place before paint, without a cascading effect.
+  useAdjustOnChange(
+    availableNodes.map((node) => node.nodeId).join(","),
+    () => {
+      if (availableNodes.length < 2) {
+        return;
+      }
+      // For 1:1 mode
+      if (!sourceNodeId && !targetNodeId) {
+        setSourceNodeId(availableNodes[0].nodeId);
+        setTargetNodeId(availableNodes[1].nodeId);
+      }
+      // For primary-secondaries mode
+      if (!primaryNodeId && secondaryNodeIds.size === 0) {
+        setPrimaryNodeId(availableNodes[0].nodeId);
+        // Auto-select other nodes as secondaries
+        const otherNodes = availableNodes.slice(1).map((n) => n.nodeId);
+        setSecondaryNodeIds(new Set(otherNodes));
+      }
+    },
+  );
 
   // Toggle secondary node selection
   const toggleSecondaryNode = useCallback((nodeId: string) => {
