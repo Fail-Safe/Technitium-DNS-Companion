@@ -5687,7 +5687,7 @@ export class TechnitiumService {
       }
 
       // Get existing scopes on target
-      let targetScopes: import("./technitium.types").TechnitiumDhcpScope[] = [];
+      let targetScopes: TechnitiumDhcpScope[];
       try {
         const targetScopesEnvelope = await this.listDhcpScopes(targetNodeId);
         targetScopes = targetScopesEnvelope.data.scopes || [];

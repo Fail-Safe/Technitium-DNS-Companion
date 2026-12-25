@@ -239,13 +239,12 @@ export class BuiltInBlockingService {
       const labels = domain.split(".").reverse(); // ["com", "example", "www"]
 
       let currentNode = root;
-      let currentFullDomain = "";
 
       for (let i = 0; i < labels.length; i++) {
         const label = labels[i];
 
         // Build full domain progressively (com → example.com → www.example.com)
-        currentFullDomain =
+        const currentFullDomain =
           i === 0
             ? label
             : `${labels

@@ -1501,7 +1501,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
     // up what?" instead of "what domains showed up?".
     const deduplicatePerClient =
       deduplicateDomains && !!filters.deduplicatePerClient;
-    let totalMatchingEntries = 0;
+    let totalMatchingEntries: number;
     let duplicatesRemoved: number | undefined;
 
     if (!deduplicateDomains) {
@@ -1537,7 +1537,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
 
     const sortDir = descendingOrder ? "DESC" : "ASC";
 
-    let rows: StoredLogRowWithClient[] = [];
+    let rows: StoredLogRowWithClient[];
 
     if (!deduplicateDomains) {
       rows = this.db
@@ -1680,7 +1680,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
     const deduplicateDomains = !!filters.deduplicateDomains;
     const deduplicatePerClient =
       deduplicateDomains && !!filters.deduplicatePerClient;
-    let totalMatchingEntries = 0;
+    let totalMatchingEntries: number;
     let duplicatesRemoved: number | undefined;
 
     if (!deduplicateDomains) {
@@ -1714,7 +1714,7 @@ export class QueryLogSqliteService implements OnModuleInit, OnModuleDestroy {
 
     const sortDir = descendingOrder ? "DESC" : "ASC";
 
-    let rows: StoredLogRowWithClient[] = [];
+    let rows: StoredLogRowWithClient[];
 
     if (!deduplicateDomains) {
       rows = this.db

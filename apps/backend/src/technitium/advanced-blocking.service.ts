@@ -993,7 +993,7 @@ export class AdvancedBlockingService {
 
     // Pull distinct domains from sqlite (aggregated across all nodes).
     // If sqlite is disabled, QueryLogSqliteService will throw; we convert to a user-friendly result.
-    let domains: Array<{ qnameLc: string; count: number }> = [];
+    let domains: Array<{ qnameLc: string; count: number }>;
     try {
       domains = this.queryLogSqliteService.getStoredDistinctDomainsCombined({
         windowHours,
@@ -1618,6 +1618,7 @@ export class AdvancedBlockingService {
     } catch (error) {
       throw new Error(
         `Unable to parse Advanced Blocking config JSON: ${(error as Error).message}`,
+        { cause: error },
       );
     }
 
