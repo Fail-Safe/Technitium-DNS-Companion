@@ -44,6 +44,7 @@ interface PredefinedBlockList {
   url: string;
   description: string;
   category: "hagezi" | "stevenblack" | "oisd" | "other";
+  websiteUrl?: string;
 }
 
 const PREDEFINED_BLOCK_LISTS: PredefinedBlockList[] = [
@@ -159,6 +160,14 @@ const PREDEFINED_BLOCK_LISTS: PredefinedBlockList[] = [
     url: "https://nsfw.oisd.nl/domainswild",
     description: "Adult content blocking",
     category: "oisd",
+  },
+  // Other publishers
+  {
+    name: "NetAPI Adult Websites",
+    url: "https://netapi.com/api2/netapi-adult-strict.txt",
+    description: "Adult sites found by a crawler, updated daily (~81K domains)",
+    category: "other",
+    websiteUrl: "https://netapi.com/list-of-adult-websites/",
   },
 ];
 
@@ -332,6 +341,7 @@ export function BuiltInBlockingEditor({
         (l) => l.category === "stevenblack",
       ),
       OISD: PREDEFINED_BLOCK_LISTS.filter((l) => l.category === "oisd"),
+      Other: PREDEFINED_BLOCK_LISTS.filter((l) => l.category === "other"),
     };
     return groups;
   }, []);
@@ -2355,9 +2365,20 @@ export function BuiltInBlockingEditor({
                                     <li key={list.url}>
                                       <div className="built-in-blocking-editor__quick-add-item">
                                         <div>
-                                          <div className="built-in-blocking-editor__quick-add-item-name">
-                                            {list.name}
-                                          </div>
+                                          {list.websiteUrl ? (
+                                            <a
+                                              href={list.websiteUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="built-in-blocking-editor__quick-add-item-name"
+                                            >
+                                              {list.name}
+                                            </a>
+                                          ) : (
+                                            <div className="built-in-blocking-editor__quick-add-item-name">
+                                              {list.name}
+                                            </div>
+                                          )}
                                           <div className="built-in-blocking-editor__quick-add-item-desc">
                                             {list.description}
                                           </div>
