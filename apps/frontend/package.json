@@ -61,6 +61,6 @@
   },
   "optionalDependencies": {
     "@esbuild/linux-x64": "^0.28.2",
-    "@rollup/rollup-linux-x64-musl": "^4.57.0"
+    "@rollup/rollup-linux-x64-musl": "^5.2.1"
   }
 }
