@@ -1356,8 +1356,8 @@ export class DomainListCacheService implements OnModuleInit, OnModuleDestroy {
     }
 
     // Determine final action based on Technitium's precedence rules
-    let finalAction: "blocked" | "allowed" | "none" = "none";
-    let evaluation = "";
+    let finalAction: "blocked" | "allowed" | "none";
+    let evaluation: string;
 
     // Manual blocked takes highest priority
     if (reasons.some((r) => r.type === "manual-blocked")) {
